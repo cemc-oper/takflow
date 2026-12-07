@@ -40,7 +40,3 @@ JSON 在 stdout 返回 `schema_version: 1`、`status: success|failed`、`result:
 实际使用旧资源输入时，`warnings` 中的 `RESOURCE_ALIAS_DEPRECATED` 给出输入位置、规范名和本次出现次数。text 每个旧名显示一条提示。其他应用警告汇总为 `CLI_APPLICATION_WARNINGS` 和数量。四个受支持的迁移见[资源名称](jobspec.md)。
 
 框架捕获执行期间应用任意打印、日志、warning 和原异常，禁止 traceback 与原异常正文进入 CLI；初始化和工厂失败使用 CLI_APPLICATION_LOAD/PREPARE_FAILED，配置/检查沿用受控诊断，BuildError 保留公共部分结果。显式 module 引用会执行该 Python 模块，须使用可信的已安装应用。调用命令期间不要并行改变进程日志或标准流；Python 并行与 hook 的限制与 Application 一致。
-
-## 发布与迁移
-
-TYM 默认根命令已由 TC-07 切换到公共实现；standard 子命令仅作临时转发别名，0.4.0 移除。发布阶段、配套版本与迁移状态由各应用仓库的发布记录维护，本页不另维护容易过期的状态快照。

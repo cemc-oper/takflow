@@ -64,7 +64,7 @@ None 与省略的区别；复杂 AliasPath/AliasChoices 的覆盖仍明确拒绝
 
 输出根必需；内部本地路径是绝对 `Path`，不展开环境变量或命令替换。
 `project_base_dir`、`run_base_dir` 和外部 machine 等目标端路径不做本机 resolve/exists。
-首版使用同一个逻辑/物理输出根，移动产物后引用是否仍有效不在此承诺内。
+使用同一个逻辑/物理输出根，移动产物后引用是否仍有效不在此承诺内。
 
 已验证模型采用深拷贝，不 dump/rebuild，不重新运行可能有副作用的领域 validator；
 含相对路径时仍要求 `source_dir`。模型输入拒绝配置/repo 覆盖，需要覆盖时改传原始
@@ -149,8 +149,6 @@ machine 变量沿用 APPLICATION_VARIABLE_CONFLICT；OUTPUT_REPO_BASE 必须与�
 每次 prepare 先隔离公共 credential 注册表、Application.registries 与各 Extension.registries，再按 extensions 顺序初始化，最后加载/校验配置并构造上下文。同一个注册表重复出现在声明中时只进入一次作用域。初始化函数每次显式注册已有函数，导入缓存不会代替注册；非 credential 的领域注册表必须全部列入声明，credential 注册表由框架自动处理。
 
 作用域内从空注册表开始，调用者的外来注册不会参与本轮构建。正常退出或初始化、校验、上下文及构建失败时恢复原表，KeyboardInterrupt/SystemExit 也不遗留本轮注册。Python 调用保留原异常或公共 BuildError.original，CLI 使用既有受控错误和中断退出码；作用域恢复不回滚生成文件。`BaseHookRegistry.isolated()` 同样可单独使用；优先级、同优先级顺序及领域 Hook 调用时点保持。该保证适用于顺序调用，不承诺共享单例的并发隔离。
-
-消费者验证范围与可选能力的实测边界见[开发测试](../develop/testing.md)，不作为阅读本页契约的前置条件。
 
 (mcv-s1-reference)=
 ## MCV S1 真实应用参考

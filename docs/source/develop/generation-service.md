@@ -1,12 +1,7 @@
 # 工作流生成服务
 
-状态：**已实现（TF-07）；TYM 消费者已验证（TF-08）** · 日期：2026-11-02
-
-本文记录 TF-06 的四应用对照、TF-07 落地的公共 API 和 TF-08 真实消费者证据。
-`takflow.flow.generate` 已接入 toyflow 与 TYM；GFS-POST、MCV 不在本次同步修改，
-也不据此实现公共 CLI。
-
-上述为 TF-07/08 的原始接入记录。TC-03 已在同一生成服务接入[阶段检查](../guide/generation-checks.md)，并为 MCV/GFS 旧保存入口增加薄检查调用；没有把它们的领域构图或旧返回整体迁成新的默认管线。
+`takflow.flow.generate` 是标准构建 workflow 阶段复用的低层生成编排入口，也可由应用直接调用。
+模块位置见[架构设计](architecture.md)，标准构建见[标准构建](../guide/build.md)。
 
 ## 1. 目标与非目标
 
@@ -28,46 +23,7 @@
 shell 是应用生成模式，不是 `WorkflowBackend`。orvix 与 slsubmit6 是资源载体，也不属于
 本服务新增的后端类型。
 
-## 2. 当前实现对照
-
-### 2.1 模式、路径与返回值
-
-| 应用 | 当前模式 | 默认 definition 输出 | 输出覆盖 | shell 输出 | 当前返回 |
-|---|---|---|---|---|---|
-| toyflow | ecFlow、takler；`workflow generate` 不支持 shell | `<output_repo>/<workflow_name>.def` 或 `.json` | Python 可覆盖 output repo；无独立 definition `output` 参数 | 不适用 | `Path` |
-| TYM | ecFlow、takler、shell | 同 toyflow | CLI/Python 的 `output` 原样使用；CLI 先解析 output repo | `<output_repo>/workflow/run_job.sh`，`--output` 不适用 | 两种模式均为 `Path` |
-| GFS-POST | 仅 ecFlow | **当前工作目录** `<suite_name>.def`，不是 output repo 下 | CLI/Python 可覆盖 `output` 和 output repo；output repo 在建树前回写 config | 不支持 | `{"suite_name", "suite", "output_path"}` |
-| MCV | ecFlow、takler、shell | 同 toyflow | definition 的 Python API 支持 `output`；base CLI 不暴露该参数 | 同 TYM 路径 | definition 为 `Path`，shell 为 `None` |
-
-MCV oper 继续是独立入口：其 CLI 暴露 `--output/-o`，但不接受 base 的全部路径选项，
-且显式拒绝 shell。统一服务不得借 facade 合并这些选项或改变 oper 的 shell 行为。
-
-### 2.2 build-info、权限和保存顺序
-
-| 应用 | definition build-info / 权限 | 保存顺序及失败语义要点 |
-|---|---|---|
-| toyflow | 不自动加 definition 头，不额外 chmod；manifest 记录 generator 版本 | 解析并回写 output repo → 建树 → 在内存导出可选 manifest → 保存 definition → 有 manifest 时落盘。manifest 构造失败发生在 definition 保存前 |
-| TYM | 保存后前置带 `model_version` 的应用头，并置 ugo+x | 建树 → 保存 definition → 读取文件并注入头部 → chmod |
-| GFS-POST | 无 definition 头或额外 chmod | 解析并回写 output repo → 建树 → 确定输出路径并创建父目录 → 保存 → 返回字典 |
-| MCV | 无 definition 头或额外 chmod；shell runner 有应用头并置 ugo+x | definition 建树后保存；shell 独立渲染并写文件，不构建节点树 |
-
-后端 `save_suite()` 已负责创建 definition 父目录。服务不引入新的原子替换、权限扩大或
-统一头部；否则会在没有业务收益的情况下改变产物和失败后的文件状态。
-
-### 2.3 源码依据
-
-- toyflow：`framework/takflow/examples/toyflow/src/toyflow/generate.py`、`flow.py`、`cli.py`。
-- TYM：`app/tym/cma-tym-v4-workflow/src/cma_tym/workflow/generator.py`、`flow/flow.py`、
-  `shell/generator.py`、`cli.py`。
-- GFS-POST：`app/gfs-post/cma-gfs-post-workflow/src/cma_gfs_post/workflow/generator.py`、
-  `workflow/flow.py`、`cli.py`、`util.py`。
-- MCV：`app/mcv/mcv-workflow/src/mcv_workflow/workflow/{generator,definition,shell}.py`，以及
-  `app/mcv/mcv-oper-workflow/src/mcv_oper_workflow/cli.py`。
-
-TYM 已将领域建树纯移动到独立顶层 `flow/` 包，`workflow/generator.py` 只保留生成入口，
-TF-08 的目录级前置已完成。
-
-## 3. 公共 API
+## 2. 公共 API
 
 `takflow.flow.generate` 暴露一个编排入口和两个小数据类型：
 
@@ -116,10 +72,10 @@ def generate_workflow(
     ...
 ```
 
-签名表达的是职责，不要求首版引入新的 config 基类字段或领域泛型。应用 facade 可用
+签名表达的是职责，不要求引入新的 config 基类字段或领域泛型。应用 facade 可用
 lambda 从自己的 `create_suite()` 返回值中提取 `Node`，并保持原有公开返回类型。
 
-### 3.1 参数约定
+### 2.1 参数约定
 
 - `output_repo_base`：遵循 **显式参数 > `config.output_repo_base_dir` > `ValueError`**。
   转成 `Path`，并在调用 builder/renderer 前把字符串值回写 config，保持现有派生变量行为。
@@ -133,14 +89,20 @@ lambda 从自己的 `create_suite()` 返回值中提取 `Node`，并保持原有
   返回生成路径或应用既有 `None`。
 - `before_save` / `after_save`：仅 definition 使用，接收完整只读上下文。用于应用产物、
   保存前校验和保存后收尾，不建立第二套全局 hook 注册表。
+- `required_operations`：声明本次构图需要的后端操作，输出前按
+  [后端能力矩阵](../guide/backends.md)预检。
+- `check_report`：可选的 `takflow.checks` 报告收集器，Context/Result 字段不受影响。
 
 服务不接收 `verbose`，不打印应用提示。日志、进度文本、加载/runner 用法提示留在应用 CLI。
 
-TC-03 的可选 check_report 来自 `takflow.checks`，原 Context/Result 字段不变。声明能力、输出条件及公共 Node 树在保存前检查，保存和 after_save 完成后核对实际定义；shell renderer 有路径返回时检查该文件，返回 None 时明确记录无法识别输出。原 builder/save/回调异常继续传播，已写文件与失败状态由收集器记录；新增检查错误使用带阶段/对象的 GenerationCheckError（ValueError 子类）。报告不管理 TC-06 的完整成功清单。旧行为对照与这些增量需一并阅读。
+提供 `check_report` 时，声明能力、输出条件及公共 Node 树在保存前检查，保存和 after_save
+完成后核对实际定义；shell renderer 有路径返回时检查该文件，返回 None 时明确记录无法识别输出。
+原 builder/save/回调异常继续传播，已写文件与失败状态由收集器记录；检查错误使用带阶段/对象的
+`GenerationCheckError`（`ValueError` 子类）。该报告不管理标准构建的完整成功清单。
 
-## 4. 分发与保存语义
+## 3. 分发与保存语义
 
-### 4.1 definition
+### 3.1 definition
 
 固定顺序为：
 
@@ -160,88 +122,31 @@ TC-03 的可选 check_report 来自 `takflow.checks`，原 Context/Result 字段
 - `after_save` 失败时 definition 已经保存；异常仍向上抛出，不返回成功结果，也不删除文件。
 - 不额外引入临时文件、自动重试或事务化多文件写入。多产物一致性仍由应用回调顺序表达。
 
-### 4.2 shell
+### 3.2 shell
 
 shell 分支只解析 output repo 并调用 `shell_renderer`：
 
 - **不得实例化 `WorkflowBackend` 或 `WorkflowEngine`，也不得要求 `suite_builder`**；
 - 不创建节点树，不选择 definition 后缀，不执行 definition 保存前后回调；
-- `output` 在 shell 下不参与路径解析，保持 TYM/MCV 当前“独立 output 不适用于 shell”的
-  行为；应用可在自己的 facade 增加更严格校验；
+- `output` 在 shell 下不参与路径解析；应用可在自己的 facade 增加更严格校验；
 - renderer 决定实际路径和返回值。结果中的 `output_path` 因而允许为 `None`，`suite`
   始终为 `None`。
 
 shell renderer 的模板、build-info、cycles 校验、enable-aware 和可执行位完全归应用。
 
-## 5. build-info、可执行位与错误边界
+## 4. build-info、可执行位与错误边界
 
-首版**不向所有 definition 自动注入 build-info，也不统一 chmod**。当前只有 TYM 需要
-“保存后头部注入 + ugo+x”，由其 `after_save` 完成；toyflow 的 manifest 构造/落盘则分别
-放在 `before_save` / `after_save`。这样可同时保持：
+生成服务**不向所有 definition 自动注入 build-info，也不统一 chmod**。需要"保存后头部注入 +
+可执行位"的应用在自己的 `after_save` 中完成；需要在 definition 无效时阻止落盘的应用把校验放在
+`before_save`。后端 `save_suite()` 负责创建 definition 父目录，服务不引入新的原子替换或权限扩大。
 
-- toyflow 在 manifest 无效时不先写 definition；
-- TYM 的头部品牌和 `model_version` 不进入 takflow；
-- GFS-POST/MCV 的 definition 内容和权限不被无意改变；
-- shell 与 definition 的应用头部继续各自演进。
+品牌由应用持有：标准应用使用 `ApplicationBrand`，独立作业渲染用
+`with build_info_scope(lines):` 限定品牌作用域。生成服务只统一**调用时机**，不拥有应用品牌内容。
 
-上述 provider 边界是 TF-07 时的历史设计。当前 0.3.0 已移除进程级 build-info provider：
-标准应用使用 `ApplicationBrand`，独立作业渲染用 `with build_info_scope(lines):` 限定品牌作用域。
-通用生成服务仍只统一**调用时机**，不拥有应用品牌内容。
-
-## 6. 应用 facade 对照
-
-### 6.1 TF-07：仅接入 toyflow
-
-toyflow facade 保留现有 `generate_workflow(config, output_repo_base=None) -> Path`：
-
-- `suite_builder` 直接使用现有 `create_suite(config, engine)`；
-- `shell_renderer` 只保留 toyflow 历史的 `Unsupported workflow_mode: shell` 错误，不增加
-  shell 生成能力，也不创建引擎或后端；
-- `before_save` 调用现有 `_task_mappings()` 和 `export_definition_manifest()`，把结果暂存于
-  本次调用的局部闭包；
-- `after_save` 仅在 manifest 非空时调用 `write_definition_manifest()`；
-- 返回 `result.output_path`，CLI、observability 开关和 manifest 文件名不变。
-
-不得新增 definition 头、chmod、shell 支持或 CLI 选项。新旧生成行为以零差异为目标，尤其
-覆盖 observability 禁用、配置无效、manifest 校验失败和重复生成。
-
-### 6.2 TF-08：TYM 真实消费者
-
-TYM 保留 `generate_workflow(config, output=None, verbose=True) -> Path`，实际接入为：
-
-- builder 调独立 `cma_tym.flow.flow.create_suite()` 并提取 `result["suite"]`；
-- `after_save` 调现有头部注入，保留 `model_version` 与 ugo+x；
-- shell 包装现有 renderer，保留固定 runner 路径、cycles 校验、应用头部、权限和 `Path` 返回；
-- definition 保留 output repo 领域校验，shell 独立 `output` 继续忽略，CLI 选项和成功提示不变。
-
-三形态 ecFlow/shell 新旧 golden 逐字节一致，TYM 全量 `292 passed, 20 skipped`，相关
-test-suite 7 个用例、14 个 generate/verify 阶段全部通过。服务接口无需修改。完整证据见
-`app/tym/doc/2026-11-02-takflow-generation-consumer/TF08_CONSUMER_FEEDBACK.md`。
-
-### 6.3 后续消费者，仅记录映射
-
-| 应用 | 未来 facade 需要保留的适配 |
-|---|---|
-| GFS-POST | builder 提取 `result["suite"]`；facade 将默认 `output` 显式设为当前目录 `<suite_name>.def`；把统一结果重新组成原字典 |
-| MCV | builder 提取 `result["suite"]`；shell 包装现有 renderer 并保留 `None`；base/oper 各自维护 CLI 选项和 shell 限制 |
-
-后续真实应用推广仍按 **GFS-POST → MCV**，每次单独做消费者 golden diff，不把 TYM 的
-验证结果外推为其他应用已经接入。
-
-## 7. 独立生成入口
+## 5. 独立生成入口
 
 静态资源和配置可使用标准构建的分步入口。独立资源复制、作业渲染、凭证和 Sledra 导出
 分别由 `takflow.build.assets`、`takflow.jobs.render`、`takflow.config.credentials` 和
-`takflow.observability` 提供。旧 Python 入口的替代位置见[公共 API 与兼容策略](../guide/public-api.md)。
+`takflow.observability` 提供。
 
 公共 CLI 与应用 CLI 的边界、命令和退出码以[标准命令契约](../guide/cli.md)为准。
-
-## 8. TF-07 验收范围
-
-- 默认输出、显式 output、缺失 output repo、不支持模式和缺失回调均有测试；
-- shell 用测试 renderer 验证不创建后端/引擎，definition hooks 不被误调用；
-- builder → before_save → save → after_save 顺序及两类失败后的文件状态有测试；
-- toyflow 新旧 definition、manifest 和配置驱动产物执行逐字节 golden diff，目标为零行为差异；
-- toyflow CLI 不改，未接入的 TYM/GFS-POST/MCV 不改；
-- 现有源码测试、jobspec conformance 和安装后 wheel 冒烟继续作为回归门；
-- 公共入口、兼容策略与 API 参考文档同步更新。

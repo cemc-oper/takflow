@@ -111,4 +111,3 @@ BuildContext.required_machine_fragments；完整与单步构建读取同一结�
 
 `required_resource_inputs` 为相对文件名元组或接收有效 config 的纯判定函数，用于声明选定业务能力的必需脚本/模板。资源阶段从同一有序来源验证输入，缺失即失败，输出目录里的旧 job 不作替代。未启用相应能力时，判定函数可返回空元组，继续沿用基础资源。
 
-真实消费者的选择、覆盖和初始化验证范围见[开发测试](../develop/testing.md)。

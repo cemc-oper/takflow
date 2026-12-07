@@ -61,4 +61,4 @@ takler 的三个显式不支持路径在 `test_takler_current_contract.py` 中�
 
 ## 下一步
 
-作业如何提交到调度器、如何取消，以及提交入口的导入迁移，见[资源载体与调度器对接](carriers.md)。
+作业如何提交到调度器、如何取消，见[资源载体与调度器对接](carriers.md)。

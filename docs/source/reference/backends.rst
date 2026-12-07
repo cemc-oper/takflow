@@ -35,7 +35,7 @@ takflow.flow.backends.takler
 takflow.jobs.submission
 -----------------------
 
-绑定提交命令、取消命令和节点资源。载体选择与迁移旧导入参见 :doc:`../guide/carriers`。
+绑定提交命令、取消命令和节点资源。载体选择参见 :doc:`../guide/carriers`。
 
 .. automodule:: takflow.jobs.submission
    :members:

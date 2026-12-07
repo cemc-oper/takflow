@@ -1,7 +1,7 @@
 # 可选 Sledra 接入
 
 本章（5. 项目包）的观测篇：旧 definition manifest 导出与 Execution 环境值接口。
-两种观测能力都默认关闭；应用的实际接入与实测范围见[开发测试](../develop/testing.md)。
+两种观测能力都默认关闭。
 
 `BaseWorkflowConfig.observability.enabled` 默认为 `false`。默认或显式关闭时，takflow 不读取 Sledra 契约、不导入 `jsonschema`，也不生成清单。原工作流定义、作业脚本和资源生成方式不变。
 
@@ -59,4 +59,4 @@ partition-timezone；这些值由根的 `sledra.json` 保存，无需在每个�
 关闭观测不会删除、迁移已记录历史。
 
 这些公共配置和环境值接口不证明任意应用已接入。应用的源模板装配、稳定 task／参数映射及生成依赖检查
-需要分别验证，具体消费者范围见[开发测试](../develop/testing.md)。独立 Bash 接入仍直接使用 Sledra，无需安装 takflow。
+需要分别验证。独立 Bash 接入仍直接使用 Sledra，无需安装 takflow。

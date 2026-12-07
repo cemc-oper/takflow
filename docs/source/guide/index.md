@@ -9,7 +9,7 @@
 
 - **构建新应用**：设计总览 → [应用组装与扩展](application.md) → 用户配置 → 系统流程 → 运行脚本 → 作业调度 → 项目包；toyflow 作为底层 API 补充示例，不作为标准入口模板。
 - **只关心某一项能力**：直接读对应章节，每章首页给出该能力的输入、产物与边界。
-- **迁移现有应用**：设计总览中的"标准路径与历史入口" → [公共 API 与兼容策略](public-api.md) 的入口对照 → [应用组装](application.md) 与[标准构建](build.md)。
+- **迁移现有应用**：设计总览中的"标准路径" → [公共 API 与兼容策略](public-api.md) 的入口对照 → [应用组装](application.md) 与[标准构建](build.md)。
 - **维护框架或契约**：[公共 API](public-api.md) 与[后端能力矩阵](backends.md) → [jobspec 契约](../reference/jobspec-schema.md) → [版本与兼容管理](../develop/versioning.md)。
 
 ```{toctree}

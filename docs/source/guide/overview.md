@@ -161,13 +161,13 @@ orvix 拥有语言无关的 jobspec 契约；takflow 保存只读 vendor 副本�
 | 独立产物检查 | 对已有 definition、job、Shell 和清单执行所选检查 | [产物检查](generation-checks.md) |
 | Python 入口迁移 | 旧复制、配置渲染和作业接口的替代位置 | [公共 API 与兼容策略](public-api.md) |
 
-真实消费者的实测边界统一见[开发测试](../develop/testing.md)；版本窗口和迁移历史见[公共 API 与兼容策略](public-api.md)及开发记录，不混入当前契约的定义。
+兼容与版本规则见[公共 API 与兼容策略](public-api.md)和[版本与兼容管理](../develop/versioning.md)，不混入当前契约的定义。
 
-## 标准路径与历史入口
+## 标准路径
 
 新应用优先使用 `Application.prepare()`、`takflow.build` 和公共 CLI。`takflow.flow` 与 `takflow.jobspec` 是这条主路径中的领域能力；`takflow.flow.generate` 是标准 workflow 阶段复用的低层生成编排入口。
 
-TakFlow 0.3.0 的低层调用从所属模块导入。应用可通过公共 `create_cli()` 接入标准生命周期，也可以像 toyflow 一样通过独立命令演示各项低层能力。旧入口的替代位置和配套要求见[公共 API 与兼容策略](public-api.md)。
+低层调用从所属模块导入。应用可通过公共 `create_cli()` 接入标准生命周期，也可以像 toyflow 一样通过独立命令演示各项低层能力。旧入口的替代位置见[公共 API 与兼容策略](public-api.md)。
 
 ## 阅读下一步
 
