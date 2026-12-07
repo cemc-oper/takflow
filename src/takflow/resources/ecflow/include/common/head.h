@@ -2,6 +2,7 @@
 # BEGIN include takflow:ecflow/include/common/head.h
 # =============================================================================
 # 初始化 ecFlow 作业，登记运行进程并安排异常回调。
+date || :
 set -x
 set -eu
 
@@ -38,6 +39,7 @@ ecf_error() {
     if [ "$ecf_phase" = running ]; then
         ecflow_client --abort=trap || echo "ecFlow abort failed: status=$?" >&2
     fi
+    date || :
     exit "$ecf_rc"
 }
 trap ecf_error 0

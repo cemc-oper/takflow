@@ -7,6 +7,7 @@ wait || exit $?
 ecf_phase=complete
 ecflow_client --complete
 trap - 0
+date || :
 exit 0
 # =============================================================================
 # END include takflow:ecflow/include/common/tail.h

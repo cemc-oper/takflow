@@ -211,6 +211,7 @@ set -- owner
     assert (business in job.read_text()) == (mode == "inline")
 
     client = put(tmp_path, "bin/ecflow_client", '#!/bin/sh\necho "${1%%=*}"\n', 0o755)
+    put(tmp_path, "bin/date", "#!/bin/sh\necho timestamp\n", 0o755)
     # Only a separately launched script gets -f from its own shebang.
     glob = "off" if mode == "external" else "on"
     body_output = "from-definition | 2 | %RUN_TAG%"
@@ -228,7 +229,7 @@ set -- owner
                              text=True, timeout=10)
         assert run.returncode == rc, run.stderr
         after = ["next-step", *second, "--complete"] if rc == 0 else ["--abort"]
-        assert run.stdout.splitlines() == ["--init", *first, *after]
+        assert run.stdout.splitlines() == ["timestamp", "--init", *first, *after, "timestamp"]
 
 
 @pytest.mark.parametrize("mode", ["inline", "external"])
@@ -273,6 +274,7 @@ if [ "$POSITION" = tail ]; then hold_step & fi
     assert not control.get_error_msg(), control.get_error_msg()
     job, = (tmp_path / "jobs").rglob("*.job0")
     client = put(tmp_path, "bin/ecflow_client", '#!/bin/sh\necho "${1%%=*}"\n', 0o755)
+    put(tmp_path, "bin/date", "#!/bin/sh\necho timestamp\n", 0o755)
     put(tmp_path, "bin/hold_step", """#!/bin/sh
 echo holding
 while [ ! -f "$RELEASE" ]; do sleep 0.02; done
@@ -307,7 +309,9 @@ while [ ! -f "$RELEASE" ]; do sleep 0.02; done
                 if process.poll() is None:
                     process.kill()
         events = log.read_text().splitlines()
-        assert [event for event in events if event.startswith("--")] == ["--init", "--abort"]
+        assert [event for event in events if event == "timestamp" or event.startswith("--")] == [
+            "timestamp", "--init", "--abort", "timestamp",
+        ]
         assert ("after-business" in events) == (position == "tail")
         reason = "received signal 15" + (" during error handling" if position == "error" else "")
         assert events.count(reason) == 1
