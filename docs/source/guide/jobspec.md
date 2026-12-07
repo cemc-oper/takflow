@@ -1,6 +1,8 @@
 # 作业资源描述（jobspec）
 
-本页说明节点数、队列、墙钟等**作业资源**如何从应用模型进入提交层。这里的“资源”不是脚本、模板、include 和 machine 组成的[资源层](resource-layers.md)。
+本章（4. 作业调度）的第一篇：节点数、队列、墙钟等**作业资源**如何从应用模型进入提交层。
+指令由谁提交到 Slurm/Donau/local 见[资源载体与调度器对接](carriers.md)。
+这里的"资源"不是脚本、模板、include 和 machine 组成的[资源层](resource-layers.md)。
 
 配置中的任务资源使用 `TaskResource` 作为面向应用的串行/并行模型，再编译为与 `orvix` 对齐的
 扁平 `ResourceSpec`，由模板渲染为 `#ORVIX`，或在历史 Slurm 提交路径中渲染为 `#SBATCH`。

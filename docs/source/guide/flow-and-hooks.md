@@ -1,6 +1,7 @@
 # 流程与钩子
 
-本页说明应用如何用后端无关 API 构建领域节点树，以及如何定义和执行领域 hook。suite builder 如何纳入标准应用见[应用声明](application.md)，具体操作的可移植范围见[后端能力矩阵](backends.md)。
+本章（2. 系统流程）说明应用如何用后端无关 API 构建领域节点树，以及如何定义和执行领域 hook。
+suite builder 如何纳入标准应用见[应用声明](application.md)，具体操作的可移植范围见[后端能力矩阵](backends.md)。
 
 ## 定义运行流程
 

@@ -6,6 +6,10 @@ toyflow 使用 TakFlow 0.3.0 接口演示独立生成命令。标准应用使用
 
 完整业务包的标准应用示例见 {ref}`MCV S1 真实应用参考 <mcv-s1-reference>`。
 
+本页各环节的系统说明按五项核心功能分章：[1. 用户配置](guide/config.md) ·
+[2. 系统流程](guide/flow-and-hooks.md) · [3. 运行脚本](guide/jobs.md) ·
+[4. 作业调度](guide/jobspec.md) · [5. 项目包](guide/build.md)。
+
 ## 安装
 
 要求 Python >= 3.10。只使用框架库时可安装发布包；toyflow 的当前接口要求 TakFlow >= 0.3.0：

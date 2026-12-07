@@ -1,6 +1,8 @@
 # 配置模型、加载与诊断
 
-本页说明公共 YAML 字段、领域配置子类、独立 loader，以及安全加载、覆盖和结构化诊断。标准应用由 `Application.prepare()` 统一执行加载与校验，生命周期和路径基准见[应用声明](application.md)；本页保留独立入口的兼容边界。
+本章（1. 用户配置）的第一篇：公共 YAML 字段、领域配置子类、独立 loader，以及安全加载、覆盖和结构化诊断。
+标准应用由 `Application.prepare()` 统一执行加载与校验，生命周期和路径基准见[应用声明](application.md)；
+本页保留独立入口的兼容边界。校验后的配置如何写成运行配置和凭证文件，见[配置产物](config-output.md)。
 
 `takflow` 从 YAML 文件加载工作流规范。`BaseWorkflowConfig` 定义通用字段，业务应用通过子类化添加领域字段。
 
@@ -71,53 +73,10 @@ post_resource:
 | `cycles` | `dict[str, CycleConfig]` \| None | 时次循环配置；是否消费由应用 suite builder 决定（toyflow 的 ecFlow/takler 均消费） |
 | `housekeep` | `HousekeepConfig` \| None | 清理配置 |
 
-### ecFlow 业务脚本执行边界
+### 业务脚本如何进入作业
 
-普通 ecFlow 作业通过导出的环境变量向脚本提供业务输入。inline 将正文放在
-`%nopp` 和 `%end` 之间，由父作业的解释器在子 Shell 中执行。需要 ecFlow
-展开的变量和 include 放在保护区外。external 从输出目录执行脚本，由脚本的
-shebang 选择解释器及其选项。两种模式生成的子 Shell 都以 `:` 开头，
-因此只有注释的占位任务也能正常返回。需要在父作业中设置环境或定义函数的片段用
-`include_raw()` 或 `source` 导入。
-
-两种模式都隔离业务的 `exit`、`cd`、变量、位置参数、Shell 选项和 trap。
-公共 head／tail 负责 init、complete 和 abort。业务返回 0 后继续执行下一步，
-业务返回 7 时父作业上报 abort 并以 7 退出。业务脚本自行处理可恢复的错误，
-也需要自行等待和检查后台任务。
-让 `invoke_script()` 作为独立的前台命令运行，将它放在 `if` 条件或
-`&&`、`||` 的条件位置可能抑制脚本所依赖的 `set -e`。
-
-已有模板可通过 `{{ invoke_script('scripts/check.sh', 'literal-argument') }}`
-传入字面参数。空字符串、空格、引号、`$(...)` 和 `%NAME%` 在原生 job 中
-保留原值和参数边界。参数写在 helper 调用内。
-
-inline `invoke_script()` 和 `include_raw()` 实际展开的非空内容会带来源注释块；ecFlow 使用
-`[build]` 标记生成期展开，并继续置于既有 `%nopp` 保护中。takler 的 raw／字符串保护同样保留，
-来源注释不会改变业务子 Shell、参数或错误处理边界。外部调用不嵌入业务正文，完整规则见
-[生成物来源注释](resource-layers.md)。
-
-### takler 和 Shell 的业务脚本调用
-
-这两种后端的 `invoke_script()` 也将 inline 业务放进独立的前台子 Shell。
-脚本 `exit 0` 后，父作业继续下一步。脚本返回非零时，调用保留原状态，
-父作业可用自己的 `set -e` 或错误处理收尾。external 直接执行输出目录中的脚本，
-使用它自己的 shebang。两种方式均可通过导出的环境变量接收业务输入。
-
-takler 会再用 Jinja 展开生成的 job 模板。helper 为 inline 正文保留一对
-`{% raw %}` 和 `{% endraw %}`，使 Bash 的 `${#files[@]}` 及作为数据的
-`{{ RUN_TAG }}` 在最终脚本中保持原文。显式传入的字面参数也会原样交给脚本。
-需要 takler 处理的变量和 include 放在业务调用外。这个例子将 `TAKLER_INCLUDE`
-设为工作流输出根目录。源模板保留环境头的 include，供 takler 在创建 job 时展开。
-
-```jinja
-{% raw %}
-{% include "takler/include/env.sh" %}
-{% endraw %}
-{{ invoke_script("scripts/model/run.sh") }}
-```
-
-普通 `include_raw()` 片段在父 Shell 生效，其中保留的引擎表达式由 takler 展开。
-业务正文中含有 raw 结束标记时，可调整片段边界或采用 external。
+`script_invoke_mode`（`external` / `inline`）、`invoke_script()`、`include_raw()` 的
+执行边界、参数传递和各后端的二次展开规则，属于作业脚本生成，见[作业脚本生成](jobs.md)。
 
 ## 负载配置
 

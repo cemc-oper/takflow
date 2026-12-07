@@ -1,7 +1,7 @@
 # 公共 API 与兼容策略
 
-本文面向 takflow 应用维护者，约定可以依赖的 Python 入口，以及 Python API、应用 CLI、
-生成产物和 jobspec 契约各自的兼容边界。后端操作的支持状态另见
+本章（6. 应用组装与扩展）的第二篇，面向 takflow 应用维护者，约定可以依赖的 Python 入口，
+以及 Python API、应用 CLI、生成产物和 jobspec 契约各自的兼容边界。后端操作的支持状态另见
 [后端能力矩阵](backends.md)，jobspec 的所有权和同步流程见
 [版本与兼容管理](../develop/versioning.md)。
 
@@ -47,7 +47,7 @@ jobspec 契约升级和 orvix pin 更新可以分别发生，不做机械同步 
 | `takflow.flow.backends.ecflow` / `takflow.flow.backends.takler` | `EcflowBackend` / `TaklerBackend`。能力差异以矩阵为准，takler 是可选运行时依赖 |
 | `takflow.flow.backends.ecflow.serializer` | 纯 Python ecFlow 低层 serializer。新应用优先使用 `EcflowBackend` |
 | `takflow.jobs.submission` | `set_runtime` 为节点绑定提交命令、取消命令和资源 |
-| `takflow.jobs.submission.variables/direct/orvix/slsubmit6` | 资源变量声明与编码、各载体的提交和取消命令。[后端与资源载体](backends.md) |
+| `takflow.jobs.submission.variables/direct/orvix/slsubmit6` | 资源变量声明与编码、各载体的提交和取消命令。[资源载体与调度器对接](carriers.md) |
 | `takflow.observability` | Execution 运行环境、任务映射和静态 definition manifest 导出 |
 | `takflow.build.assets` | `copy_resource_entries` 按路径映射独立复制资源 |
 | `takflow.config.credentials` | 凭证钩子注册与片段渲染，写出 `0600` 凭证配置 |

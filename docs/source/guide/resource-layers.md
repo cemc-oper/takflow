@@ -1,6 +1,9 @@
 # 资源层、组件与 machine
 
-本页说明静态输入的来源、覆盖、组件筛选、额外输出和 machine 选择。本页所称“资源层”是脚本、模板、include、machine 和其他静态输入的有序来源，不是 `TaskResource` 所描述的节点数、队列和墙钟；后者见[作业资源描述](jobspec.md)。
+本章（3. 运行脚本）的第二篇：静态输入的来源、覆盖、组件筛选、额外输出和 machine 选择。
+这些规则同时决定作业脚本的模板来源和项目包的静态内容；渲染出的作业本身见[作业脚本生成](jobs.md)。
+本页所称"资源层"是脚本、模板、include、machine 和其他静态输入的有序来源，不是 `TaskResource`
+所描述的节点数、队列和墙钟；后者见[作业资源描述](jobspec.md)。
 
 `Application.prepare()` 根据有效配置选定资源层、组件、额外输出和 machine，并把结果固定在 `BuildContext`。`resource` 阶段只消费这些选择，不重新读取配置或从旧输出猜测来源。应用声明与路径生命周期见[应用上下文](application.md)，实际复制与写出见[标准构建](build.md)。
 
