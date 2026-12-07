@@ -78,7 +78,7 @@ observability 校验能力的依赖和启用条件见[可观测性](observabilit
 
 ## 3. 应用 CLI 的兼容边界
 
-[TC-12 新决策](../develop/standard-cli-decision.md)替代 TF-09 的公共 CLI 限制。`takflow.cli`、console script `takflow` 与 `python -m takflow` 执行同一[标准命令契约](cli.md)，应用可绑定同一命令工厂。框架不发现插件、不合并历史选项超集。
+`takflow.cli`、console script `takflow` 与 `python -m takflow` 执行同一[标准命令契约](cli.md)，应用可绑定同一命令工厂。框架不发现插件、不合并历史选项超集。
 
 既有应用入口的版本、默认值与旧选项迁移仍由所属仓库发布；标准入口使用统一配置、路径、阶段与受控结果。不得静默切换旧生产布局。逐仓库弃用/移除版本和最低依赖由各应用仓库的发布记录给出。
 

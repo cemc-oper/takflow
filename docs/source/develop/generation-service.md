@@ -234,9 +234,7 @@ test-suite 7 个用例、14 个 generate/verify 阶段全部通过。服务接�
 分别由 `takflow.build.assets`、`takflow.jobs.render`、`takflow.config.credentials` 和
 `takflow.observability` 提供。旧 Python 入口的替代位置见[公共 API 与兼容策略](../guide/public-api.md)。
 
-TF-09 曾决定保留应用 CLI 与生成服务/toolkit 的边界，不实现 `takflow.cli`，详见
-[公共 CLI 决策记录](cli-decision.md)。这是立项时的历史结论；公共 CLI 部分已由
-[TC-12 标准 CLI 决策](standard-cli-decision.md)替代，当前命令契约见[标准命令契约](../guide/cli.md)。
+公共 CLI 与应用 CLI 的边界、命令和退出码以[标准命令契约](../guide/cli.md)为准。
 
 ## 8. TF-07 验收范围
 
