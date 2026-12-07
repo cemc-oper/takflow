@@ -2,6 +2,7 @@
 # BEGIN include takflow:ecflow/include/common/head.h
 # =============================================================================
 # 初始化 ecFlow 作业，登记运行进程并安排异常回调。
+set -x
 set -eu
 
 export ECF_PORT="%ECF_PORT%"
