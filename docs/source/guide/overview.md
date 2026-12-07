@@ -159,15 +159,15 @@ orvix 拥有语言无关的 jobspec 契约；takflow 保存只读 vendor 副本�
 | 输出项目包 | 配置、作业、脚本、definition/runner 与清单组成的可交付目录 | [输出项目包](project-layout.md) |
 | 低层生成服务 | `takflow.flow.generate` 的模式分发、输出路径和保存编排 | [生成服务 API](../reference/generation.rst) |
 | 独立产物检查 | 对已有 definition、job、Shell 和清单执行所选检查 | [产物检查](generation-checks.md) |
-| Python 入口迁移 | 旧复制、配置渲染和作业接口的替代位置 | [旧接口迁移](legacy-adapters.md) |
+| Python 入口迁移 | 旧复制、配置渲染和作业接口的替代位置 | [公共 API 与兼容策略](public-api.md) |
 
-真实消费者的实测边界统一见[开发测试](../develop/testing.md)；版本窗口和迁移历史见[CLI 迁移](cli-migration.md)及开发记录，不混入当前契约的定义。
+真实消费者的实测边界统一见[开发测试](../develop/testing.md)；版本窗口和迁移历史见[公共 API 与兼容策略](public-api.md)及开发记录，不混入当前契约的定义。
 
 ## 标准路径与历史入口
 
 新应用优先使用 `Application.prepare()`、`takflow.build` 和公共 CLI。`takflow.flow` 与 `takflow.jobspec` 是这条主路径中的领域能力；`takflow.flow.generate` 是标准 workflow 阶段复用的低层生成编排入口。
 
-TakFlow 0.3.0 的低层调用从所属模块导入。应用可通过公共 `create_cli()` 接入标准生命周期，也可以像 toyflow 一样通过独立命令演示各项低层能力。旧入口的替代位置和配套要求见 [0.3.0 发布说明](release-0.3.0.md)。
+TakFlow 0.3.0 的低层调用从所属模块导入。应用可通过公共 `create_cli()` 接入标准生命周期，也可以像 toyflow 一样通过独立命令演示各项低层能力。旧入口的替代位置和配套要求见[公共 API 与兼容策略](public-api.md)。
 
 ## 阅读下一步
 

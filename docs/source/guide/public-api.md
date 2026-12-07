@@ -62,7 +62,7 @@ observability 校验能力的依赖和启用条件见[可观测性](observabilit
 - 从 `takflow.flow.scheduling` 导入 `set_scheduling`，从 `takflow.flow.backend` 导入通用设置和脚本命令函数。具体后端从 `takflow.flow.backends` 下的对应引擎包导入。[后端入口](../reference/backends.rst)
 - 原先通过 `takflow.toolkit.job` 或 `takflow.toolkit` 导入的作业渲染函数改从 `takflow.jobs.render` 导入。资源头及模板 helper 改从 `takflow.jobs.headers` 导入。旧 `set_build_info_provider` 已移除，独立作业渲染通过 `takflow.build_info.build_info_scope` 指定品牌。[作业渲染入口](../reference/jobs.rst)
 - 从 `takflow.flow.hook` 导入 `create_hook_decorator` 构建钩子装饰器。
-- `takflow.generation` 的生成入口归入 `takflow.flow.generate`，独立产物检查通过 `takflow.checks.check_artifacts` 调用。[0.3.0 发布说明](release-0.3.0.md)是完整移除清单与替代位置的权威对照，包括凭证签名、资源复制和文件头 provider 的删除。
+- `takflow.generation` 的生成入口归入 `takflow.flow.generate`，独立产物检查通过 `takflow.checks.check_artifacts` 调用。凭证签名、资源复制和文件头 provider 的旧入口已移除，替代位置见本节及[标准构建](build.md)。
 - `takflow.application`、`takflow.build` 和 `takflow.checks` 的内部包拆分保留既有根部导入契约，不要求应用跟随实现文件移动。
 - 包根部和已列出模块之间的 re-export 都是公共入口。调整其实现位置时，应保留导入路径或按
   下文弃用流程提供 facade，不要求应用跟随内部文件移动。
@@ -80,7 +80,7 @@ observability 校验能力的依赖和启用条件见[可观测性](observabilit
 
 [TC-12 新决策](../develop/standard-cli-decision.md)替代 TF-09 的公共 CLI 限制。`takflow.cli`、console script `takflow` 与 `python -m takflow` 执行同一[标准命令契约](cli.md)，应用可绑定同一命令工厂。框架不发现插件、不合并历史选项超集。
 
-既有应用入口的版本、默认值与旧选项迁移仍由所属仓库发布；标准入口使用统一配置、路径、阶段与受控结果。不得静默切换旧生产布局。逐仓库弃用/移除版本和最低依赖见[迁移公告](cli-migration.md)。
+既有应用入口的版本、默认值与旧选项迁移仍由所属仓库发布；标准入口使用统一配置、路径、阶段与受控结果。不得静默切换旧生产布局。逐仓库弃用/移除版本和最低依赖由各应用仓库的发布记录给出。
 
 ## 4. 生成产物的兼容边界
 
@@ -130,4 +130,4 @@ jobspec 的 schema、19 个指令键、语义化版本和 conformance golden 由
 2. 发布说明/迁移说明及相应测试；
 3. 涉及生成产物时的 golden diff，涉及 jobspec 时的 orvix 契约版本和 pin 同步记录。
 
-0.3.0 的模块重组包含不兼容的 Python 导入变更。应用按同批框架、基础应用和所需扩展一起切换。已移除入口及替代位置见 [0.3.0 发布说明](release-0.3.0.md)。
+0.3.0 的模块重组包含不兼容的 Python 导入变更。应用按同批框架、基础应用和所需扩展一起切换。已移除入口及替代位置见本文 2.2 节。

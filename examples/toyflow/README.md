@@ -2,7 +2,7 @@
 
 `toyflow` 是一个玩具天气预报系统的工作流生成器，用最小业务主线 `obs → main → post` 演示配置、构图、资源、模板、hook、低层生成服务和可选观测。它是 `mcv-workflow` 的袖珍学习示例，不是科学业务实现。
 
-toyflow 用独立命令演示 TakFlow 0.3.0 的资源、配置、作业、流程和凭证入口。每条命令写出本步产物。标准应用通过 `Application.prepare()` 和 `build(context)` 执行完整生命周期并生成 `generation_manifest.json`。[设计总览](../../docs/source/guide/overview.md) · [0.3.0 迁移说明](../../docs/source/guide/release-0.3.0.md)
+toyflow 用独立命令演示 TakFlow 0.3.0 的资源、配置、作业、流程和凭证入口。每条命令写出本步产物。标准应用通过 `Application.prepare()` 和 `build(context)` 执行完整生命周期并生成 `generation_manifest.json`。[设计总览](../../docs/source/guide/overview.md) · [公共 API 与兼容策略](../../docs/source/guide/public-api.md)
 
 ## 示例文件与职责
 

@@ -6,7 +6,7 @@
 
 各阶段产物的具体规则归属对应章节：配置与凭证见[配置产物](config-output.md)，
 作业脚本见[作业脚本生成](jobs.md)，输出目录布局与交付边界见[输出项目包](project-layout.md)。
-公共 CLI 见[标准命令契约](cli.md)。资源层选择见[资源层、组件与 machine](resource-layers.md)；旧复制和配置接口见[旧接口适配](legacy-adapters.md)，生产入口和布局迁移见[CLI 迁移](cli-migration.md)。
+公共 CLI 见[标准命令契约](cli.md)。资源层选择见[资源层、组件与 machine](resource-layers.md)；旧 Python 入口的替代位置见[公共 API 与兼容策略](public-api.md)。
 
 ## 调用和结果
 

@@ -2,7 +2,7 @@
 
 状态：已决定 · 日期：2026-11-08 · 替代 TF-09 的公共 CLI 禁令。
 
-实施更新：TC-07 已将 TYM 默认根入口切换到公共命令，standard 成为限期转发别名；以下决策保留立项时的切片边界，当前调用和配套见[迁移公告](../guide/cli-migration.md)。
+实施更新：TC-07 已将 TYM 默认根入口切换到公共命令，standard 成为限期转发别名；以下决策保留立项时的切片边界，当前调用和配套见[标准命令契约](../guide/cli.md)。
 
 ## 背景与替代关系
 
@@ -20,6 +20,6 @@ CLI 只解析参数、解析显式应用引用、进入一次 Application.prepar
 
 ## TYM 接入和迁移边界
 
-本切片用生产包内声明 `cma_tym.application:make_application` 接入 `cma-tym-v4-workflow standard`，显式标准路径直接消费公共命令。旧根命令冻结在兼容窗口，TC-07 完成所有领域路径迁移后切换默认命令并用限期薄适配替代旧 handler。TC-12 不宣称旧 ecffiles 引用已经闭合、不将标准生成成功视为 HPC 运行资格。旧→新、最低版本和回退见[迁移公告](../guide/cli-migration.md)。
+本切片用生产包内声明 `cma_tym.application:make_application` 接入 `cma-tym-v4-workflow standard`，显式标准路径直接消费公共命令。旧根命令冻结在兼容窗口，TC-07 完成所有领域路径迁移后切换默认命令并用限期薄适配替代旧 handler。TC-12 不宣称旧 ecffiles 引用已经闭合、不将标准生成成功视为 HPC 运行资格。旧→新、最低版本和回退由各应用仓库的发布记录维护。
 
 阶段清单 TC-12.5 的“旧命令/选项只做迁移映射”明确指标准入口不得调用旧 handler；旧默认入口的替换由已有 TC-07.7 承接。此交付顺序消除 TC-07 依赖 TC-12 命令验收的循环，保留整体阶段出口要求。
