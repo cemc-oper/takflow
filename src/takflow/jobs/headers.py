@@ -9,7 +9,11 @@ from jinja2 import pass_context
 from takflow.config import SlurmWorkload
 from takflow.config.workload import RESOURCE_ALIAS_HINTS, ResourceAliasWarning, resolve_resource_alias
 from takflow.jobs.provenance import ecflow_include
-from takflow.jobs.submission.variables import RESOURCE_VARIABLES, ecflow_log_value
+from takflow.jobs.submission.variables import (
+    RESOURCE_VARIABLES,
+    WORKFLOW_LOG_DEFAULTS,
+    ecflow_log_value,
+)
 from takflow.jobspec import CANONICAL_KEYS, ResourceSpec, TaskResource
 from takflow.jobspec.render import orvix_directive, slurm_directive
 
@@ -80,26 +84,35 @@ def _resource_directive(field: str, variable: str, fallback, mode: str, native_s
     return prefix + ref
 
 
-def _engine_log_directive(field: str, fallback: str | None, mode: str, native_slurm: bool) -> str:
+def _engine_log_directive(
+    field: str, fallback: str | None, mode: str, native_slurm: bool, *, inherit_log_defaults: bool,
+) -> str:
     """Keep the engine's job log expression available until job creation."""
     variable = RESOURCE_VARIABLES[field]
+    inherited = inherit_log_defaults and fallback == WORKFLOW_LOG_DEFAULTS[mode][field]
     if mode == "ecflow":
         def log_line(value):
             if native_slurm:
                 return slurm_directive(field, value, engine_reference=True)
             return f'#ORVIX {field}="{value}"'
 
+        if inherited:
+            return log_line(f"%{variable}%")
         if fallback is not None and "%" not in fallback:
             return log_line(f"%{variable}:{fallback}%")
         default = log_line(ecflow_log_value(fallback)) if fallback is not None else None
         return _ecflow_optional_line(variable, log_line(f"%{variable}%"), default)
     path = variable + ' | replace("{{ TAKLER_JOBOUT }}", TAKLER_JOBOUT | default(""))'
     line = f'#ORVIX {field}="{{{{ {path} }}}}"'
+    if inherited:
+        return line
     default = f'{{% else %}}#ORVIX {field}="{fallback}"' if fallback is not None else ""
     return f"{{% if {variable} is defined and {variable} is not none %}}{line}{default}{{% endif %}}"
 
 
-def _workflow_resource_block(spec: ResourceSpec, mode: str | None, job_type: str, *, native_slurm=False) -> str:
+def _workflow_resource_block(
+    spec: ResourceSpec, mode: str | None, job_type: str, *, native_slurm=False, inherit_log_defaults=False,
+) -> str:
     if native_slurm and mode == "takler":
         raise ValueError("native Slurm resource headers support ecFlow and Shell")
     engine = mode in ("ecflow", "takler")
@@ -107,7 +120,8 @@ def _workflow_resource_block(spec: ResourceSpec, mode: str | None, job_type: str
     for field in CANONICAL_KEYS:
         value = getattr(spec, field)
         if engine and field in ("output", "error"):
-            lines.append(_engine_log_directive(field, value, mode, native_slurm))
+            lines.append(_engine_log_directive(field, value, mode, native_slurm,
+                                               inherit_log_defaults=inherit_log_defaults))
             continue
         if engine and field in RESOURCE_VARIABLES:
             if job_type != "serial" or field not in ("nodes", "ntasks_per_node"):
@@ -143,7 +157,7 @@ def render_orvix_resource_block(
     scheduler: str = "slurm",
     requeue: Optional[bool] = None,
     workflow_mode: Optional[str] = None,
-    *, job_name: str | None = None, exclusive: bool | str | None = None,
+    *, job_name: str | None = None, exclusive: bool | str | None = None, inherit_log_defaults: bool = False,
 ) -> str:
     """Render ORVIX directives with the existing optional input aliases."""
     spec = _job_resource_spec(
@@ -153,17 +167,17 @@ def render_orvix_resource_block(
         ntasks_per_node=ntasks_per_node, memory=memory, output=output, error=error,
         application=application, scheduler=scheduler, requeue=requeue, job_name=job_name, exclusive=exclusive,
     )
-    block = _workflow_resource_block(spec, workflow_mode, job_type)
+    block = _workflow_resource_block(spec, workflow_mode, job_type, inherit_log_defaults=inherit_log_defaults)
     for name, value in (("partition", partition), ("walltime", walltime), ("wckey", wckey)):
         if value is not None:
             warnings.warn(RESOURCE_ALIAS_HINTS[f"render_orvix_resource_block.{name}"], ResourceAliasWarning, stacklevel=2)
     return block
 
 
-def render_slurm_resource_block(*, job_type="serial", workflow_mode=None, **resources) -> str:
+def render_slurm_resource_block(*, job_type="serial", workflow_mode=None, inherit_log_defaults=False, **resources) -> str:
     """Render the supported native Slurm header fields using canonical input names."""
     return _workflow_resource_block(_job_resource_spec(job_type, **resources), workflow_mode, job_type,
-                                    native_slurm=True)
+                                    native_slurm=True, inherit_log_defaults=inherit_log_defaults)
 
 
 def _workflow_resource_defaults(context, resources):
@@ -181,6 +195,7 @@ def _workflow_resource_defaults(context, resources):
         if resources.get(field) is None:
             resources[field] = context.get(name)
     resources["workflow_mode"] = config.workflow_mode
+    resources["inherit_log_defaults"] = context.get("_inherit_log_defaults", False)
     return resources
 
 

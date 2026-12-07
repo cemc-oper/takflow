@@ -426,3 +426,58 @@ def test_shared_resource_header_follows_takler_parent_edits(tmp_path):
             previous[job] = job.read_bytes()
         assert source.read_text() == original
         assert all(job.read_bytes() == content for job, content in previous.items())
+
+
+def test_built_takler_log_paths_follow_node_inheritance(tmp_path):
+    from takflow.build import build
+    from test_build import application, data, put
+
+    resources = tmp_path / "resources"
+    put(resources, "config/config.sh.j2", "# config\n")
+    put(resources, "jobs/on/task.sh.j2", "{{ render_orvix_resource_block() }}\ntrue\n")
+
+    def suite_builder(config, engine):
+        suite = engine.Suite(config.workflow_name)
+        suite.add_variable("TAKLER_HOME", config.output_repo_base_dir)
+        set_runtime(suite, config.workload, engine)
+        task = suite.add_family("forecast").add_task("task")
+        task.add_variable("TAKLER_SCRIPT", str(Path(config.output_repo_base_dir) / "jobs/on/task.sh"))
+        return suite
+
+    app = application(resources, suite_builder=suite_builder,
+                      context=lambda _: {"inherit_workflow_log_paths": True})
+    with app.prepare(data(tmp_path / "out", mode="takler", machine_name=None, workflow_name="suite", workload={
+        "workload_type": "slurm", "project": "weather",
+    })) as context:
+        result = build(context)
+        source = (context.paths.jobs_dir / "on/task.sh").read_text()
+    for field, variable in (("output", "JOB_OUTPUT"), ("error", "JOB_ERROR")):
+        assert '#ORVIX ' + field + '="{{ ' + variable + ' | replace(' in source
+        assert "{% if " + variable not in source
+
+    flow = _load_flow(result.workflow_output)
+    assert flow.find_parameter("JOB_OUTPUT").value == "{{ TAKLER_JOBOUT }}"
+    assert flow.find_parameter("JOB_ERROR").value == "{{ TAKLER_JOBOUT }}.err"
+    flow.begin()
+    family = flow.find_node("/suite/forecast")
+    task = flow.find_node("/suite/forecast/task")
+
+    def log_lines(output=None, error=None):
+        task.increment_try_no()
+        task.create_job_script()
+        path = task.jobout_path
+        lines = Path(task.job_path).read_text().splitlines()
+        assert [line for line in lines if line.startswith(("#ORVIX output=", "#ORVIX error="))] == [
+            f'#ORVIX output="{output or path}"',
+            f'#ORVIX error="{error or path + ".err"}"',
+        ]
+        return path
+
+    first = log_lines()
+    family.add_parameter("JOB_OUTPUT", "/logs/family.%A_%a.%j.out")
+    log_lines(output="/logs/family.%A_%a.%j.out")
+    task.add_parameter("JOB_ERROR", "/logs/task.%j.err")
+    family.user_parameters.pop("JOB_OUTPUT")
+    log_lines(error="/logs/task.%j.err")
+    task.user_parameters.pop("JOB_ERROR")
+    assert log_lines() != first

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from jinja2 import Environment, FileSystemLoader
 
-from takflow.build import BuildError, run_stage
+from takflow.build import BuildError, build, run_stage
 from takflow.config import BaseWorkflowConfig
 from takflow.config.workload import ResourceAliasWarning
 from takflow.jobs.headers import render_orvix_resource_block, render_slurm_resource_block
@@ -96,7 +96,7 @@ def test_orvix_helper_uses_workflow_resource_policy(
         )
         rendered = (output / f"jobs/on/task.{suffix}").read_text()
     else:
-        with application(resources).prepare(raw) as context:
+        with application(resources, context=lambda _: {"inherit_workflow_log_paths": True}).prepare(raw) as context:
             run_stage(context, "resource")
             if entry == "job":
                 run_stage(context, "config")
@@ -105,6 +105,10 @@ def test_orvix_helper_uses_workflow_resource_policy(
             rendered = path.read_text()
 
     if mode == "ecflow":
+        if entry == "job":
+            assert '#ORVIX output="%JOB_OUTPUT%"' in rendered
+            assert '#ORVIX error="%JOB_ERROR%"' in rendered
+            assert "%%ecfmicro @" not in rendered
         assert "#ORVIX nodes=%NODES:2%" in rendered
         assert "#ORVIX ntasks-per-node=%TASKS_PER_NODE:4%" in rendered
         assert "#ORVIX time=%WALLTIME:00:30:00%" in rendered
@@ -118,6 +122,10 @@ def test_orvix_helper_uses_workflow_resource_policy(
             assert "#ORVIX application=%APPLICATION%" in rendered
     else:
         if mode == "takler":
+            if entry == "job":
+                assert '#ORVIX output="{{ JOB_OUTPUT | replace(' in rendered
+                assert '#ORVIX error="{{ JOB_ERROR | replace(' in rendered
+                assert "{% if JOB_OUTPUT" not in rendered and "{% if JOB_ERROR" not in rendered
             assert "{{ NODES" in rendered
             rendered = Environment().from_string(rendered).render()
         assert "#ORVIX nodes=2" in rendered
@@ -148,6 +156,17 @@ def test_ecflow_optional_layout_and_walltime_alias(job_type):
     else:
         assert "#ORVIX nodes=%NODES:2%" in explicit
         assert "#ORVIX ntasks-per-node=%TASKS_PER_NODE:8%" in explicit
+
+
+def test_application_can_keep_template_log_defaults(tmp_path, resources):
+    put(resources, "jobs/on/task.sh.j2", '{{ render_orvix_resource_block(output="/logs/task.out") }}\n')
+    with application(resources).prepare(data(tmp_path / "out", workload={
+        "workload_type": "slurm", "project": "weather",
+    })) as context:
+        result = build(context)
+        source = (context.paths.jobs_dir / "on/task.ecf").read_text()
+    assert '#ORVIX output="%JOB_OUTPUT:/logs/task.out%"' in source
+    assert "edit JOB_OUTPUT" not in result.workflow_output.read_text()
 
 
 @pytest.mark.parametrize(("name", "alias"), [

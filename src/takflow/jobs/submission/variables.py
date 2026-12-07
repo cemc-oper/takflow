@@ -9,7 +9,7 @@ from takflow.flow import NodeType
 from takflow.jobspec import TaskResource
 
 if TYPE_CHECKING:
-    from takflow.config import SlurmWorkload
+    from takflow.config import BaseWorkflowConfig, SlurmWorkload
     from takflow.flow import Node
 
 RESOURCE_VARIABLES = {
@@ -25,6 +25,21 @@ RESOURCE_VARIABLES = {
     "memory": "MEMORY",
     "requeue": "REQUEUE",
 }
+
+WORKFLOW_LOG_DEFAULTS = {
+    "ecflow": {"output": "%ECF_JOBOUT%", "error": "%ECF_JOBOUT%.err"},
+    "takler": {"output": "{{ TAKLER_JOBOUT }}", "error": "{{ TAKLER_JOBOUT }}.err"},
+}
+
+
+def workflow_log_variables(config: BaseWorkflowConfig) -> dict[str, str]:
+    """Default log variables for workflows with scheduled resource declarations."""
+    # Local workloads can supply their log paths directly in job templates.
+    if config.workload.workload_type != "slurm":
+        return {}
+    defaults = WORKFLOW_LOG_DEFAULTS.get(config.workflow_mode, {})
+    return {RESOURCE_VARIABLES[field]: value for field, value in defaults.items()}
+
 
 # Do not consume the next placeholder's opening percent in %A_%a or %j%j.
 _ECFLOW_LOG_TOKEN = re.compile(r"(%(?![aAbBJjNnstuXx]_*%)[A-Za-z_][A-Za-z0-9_]*(?::[^%]*)?%)|%")

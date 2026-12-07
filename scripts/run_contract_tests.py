@@ -80,6 +80,7 @@ REQUIRED = {
         "test_suite_name_is_caller_supplied",
         "test_saved_suite_builds_and_loads_current_definition",
         "test_shared_resource_header_follows_takler_parent_edits",
+        "test_built_takler_log_paths_follow_node_inheritance",
         "test_rendered_orvix_commands_bind_attempt_and_quote_paths",
         "test_takler_preprocesses_and_runs_business_job[inline]",
         "test_takler_preprocesses_and_runs_business_job[external]",
@@ -110,6 +111,8 @@ REQUIRED = {
         "test_native_shared_resource_header_follows_parent_edits[None]",
         "test_native_shared_resource_header_follows_parent_edits[False]",
         "test_native_shared_resource_header_follows_parent_edits[True]",
+        "test_built_ecflow_log_paths_follow_node_inheritance[orvix]",
+        "test_built_ecflow_log_paths_follow_node_inheritance[slsubmit6]",
         "test_native_pipeline_retains_machine_updates_without_regenerating_ecf",
     )),
 }

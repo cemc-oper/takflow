@@ -282,8 +282,9 @@ class WorkflowEngine:
         后端类型标识。
     """
 
-    def __init__(self, backend: WorkflowBackend):
+    def __init__(self, backend: WorkflowBackend, *, suite_variables: dict[str, str] | None = None):
         self._backend = backend
+        self._suite_variables = dict(suite_variables or {})
 
     @property
     def backend(self) -> WorkflowBackend:
@@ -296,7 +297,10 @@ class WorkflowEngine:
     def Suite(self, name: str) -> Node:
         """创建 Suite / Flow 节点。"""
         raw = self._backend.create_suite(name)
-        return Node(raw, NodeType.SUITE, self)
+        suite = Node(raw, NodeType.SUITE, self)
+        if self._suite_variables:
+            suite.add_variables(self._suite_variables)
+        return suite
 
     def Family(self, name: str) -> Node:
         """创建 Family / NodeContainer 节点。"""

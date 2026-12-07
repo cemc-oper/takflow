@@ -31,6 +31,7 @@ from takflow.jobs.provenance import (
     source_block,
 )
 from takflow.jobs.scripts import _script_template_helpers
+from takflow.jobs.submission.variables import WORKFLOW_LOG_DEFAULTS
 
 if TYPE_CHECKING:
     from takflow.config import BaseWorkflowConfig
@@ -386,12 +387,9 @@ def generate_output_log_data(
     config: "BaseWorkflowConfig", name: str, output_repo_base: str
 ) -> Dict[str, str]:
     """Compute stdout/stderr log path template data for a job by mode/workload."""
-    if config.workflow_mode == "ecflow":
-        output = "%ECF_JOBOUT%"
-        error = "%ECF_JOBOUT%.err"
-    elif config.workflow_mode == "takler":
-        output = "{{ TAKLER_JOBOUT }}"
-        error = "{{ TAKLER_JOBOUT }}.err"
+    if defaults := WORKFLOW_LOG_DEFAULTS.get(config.workflow_mode):
+        output = defaults["output"]
+        error = defaults["error"]
     else:
         logs = Path(output_repo_base, "logs")
         logs.mkdir(parents=True, exist_ok=True)

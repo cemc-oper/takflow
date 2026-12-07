@@ -580,6 +580,67 @@ def test_native_shared_resource_header_follows_parent_edits(tmp_path, fallback):
     assert "UNDEFINED_LIMIT" in control.get_error_msg()
 
 
+@pytest.mark.parametrize(("carrier", "renderer", "marker"), [
+    ("orvix", "render_orvix_resource_block", "#ORVIX "),
+    ("slsubmit6", "render_slurm_resource_block", "#SBATCH --"),
+], ids=["orvix", "slsubmit6"])
+def test_built_ecflow_log_paths_follow_node_inheritance(tmp_path, resources, carrier, renderer, marker):
+    from takflow.build import build
+    from test_build import application, data, put
+
+    put(resources, "jobs/on/task.sh.j2", "{{ " + renderer + "() }}\ntrue\n")
+
+    def suite_builder(config, engine):
+        suite = engine.Suite(config.workflow_name)
+        include = Path(__file__).parents[1] / "src/takflow/resources/ecflow/include"
+        suite.add_variables({"ECF_HOME": config.output_repo_base_dir, "ECF_INCLUDE": str(include)})
+        set_runtime(suite, config.workload, engine)
+        task = suite.add_family("forecast").add_task("task")
+        template = Path(config.output_repo_base_dir) / "jobs/on/task.ecf"
+        task.add_variable("ECF_SCRIPT_CMD", "cat " + shlex.quote(str(template)))
+        return suite
+
+    app = application(resources, suite_builder=suite_builder,
+                      context=lambda _: {"inherit_workflow_log_paths": True})
+    with app.prepare(data(tmp_path / "out", workload={
+        "workload_type": "slurm", "submit_carrier": carrier, "project": "weather",
+    })) as context:
+        result = build(context)
+        source = (context.paths.jobs_dir / "on/task.ecf").read_text()
+    assert f'{marker}output="%JOB_OUTPUT%"' in source
+    assert f'{marker}error="%JOB_ERROR%"' in source
+    assert "%%ecfmicro @" not in source and "@ecfmicro %" not in source
+    assert "%ECF_JOBOUT%" not in source
+
+    defs = ecflow.Defs(str(result.workflow_output))
+    suite = defs.find_abs_node("/test_workflow")
+    assert suite.find_variable("JOB_OUTPUT").value() == "%ECF_JOBOUT%"
+    assert suite.find_variable("JOB_ERROR").value() == "%ECF_JOBOUT%.err"
+    family = defs.find_abs_node("/test_workflow/forecast")
+    task = defs.find_abs_node("/test_workflow/forecast/task")
+
+    def log_lines(label):
+        generated = tmp_path / label
+        control = ecflow.JobCreationCtrl()
+        control.set_dir_for_job_creation(str(generated))
+        defs.check_job_creation(control)
+        assert not control.get_error_msg(), control.get_error_msg()
+        job = next(generated.rglob("*.job0"))
+        return [line for line in job.read_text().splitlines()
+                if line.startswith((marker + "output=", marker + "error="))]
+
+    default = tmp_path / "out/test_workflow/forecast/task.0"
+    expected = [f'{marker}output="{default}"', f'{marker}error="{default}.err"']
+    assert log_lines("default") == expected
+    family.add_variable(ecflow_resource_variables({"JOB_OUTPUT": "/logs/family.%A_%a.%j.out"}))
+    assert log_lines("family-output") == [f'{marker}output="/logs/family.%A_%a.%j.out"', expected[1]]
+    task.add_variable(ecflow_resource_variables({"JOB_ERROR": "/logs/task.%j.err"}))
+    family.delete_variable("JOB_OUTPUT")
+    assert log_lines("task-error") == [expected[0], f'{marker}error="/logs/task.%j.err"']
+    task.delete_variable("JOB_ERROR")
+    assert log_lines("restored") == expected
+
+
 def test_native_ecflow_checks_isolate_commands_includes_and_jobs(tmp_path, resources):
     from test_build import application, data, put
     from test_artifact_checks import snapshot

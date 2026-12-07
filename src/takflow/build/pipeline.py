@@ -30,6 +30,7 @@ from takflow.flow.generate import GenerationContext, generate_workflow
 from takflow.jobs.headers import RESOURCE_TEMPLATE_HELPERS
 from takflow.jobs.render import render_jobs_from_directory
 from takflow.jobs.provenance import ecflow_include, job_source, prepared_source, resource_source
+from takflow.jobs.submission.variables import workflow_log_variables
 from takflow.config.credentials import CredentialHookPoint, get_credential_registry, render_credential
 from takflow.build.assets import _copy_resource_layers
 from takflow.build.manifest import publish_manifest
@@ -102,6 +103,10 @@ class _Pipeline:
                                        lstrip_blocks=True, trim_blocks=True, keep_trailing_newline=True)
         self.environment.globals.update(context.template_context())
         self.environment.globals.update(RESOURCE_TEMPLATE_HELPERS, include_machine=self.include_machine)
+        self.log_variables = (
+            workflow_log_variables(context.config) if context.domain_context.get("inherit_workflow_log_paths") else {}
+        )
+        self.environment.globals["_inherit_log_defaults"] = bool(self.log_variables)
         self.variables = {"OUTPUT_REPO_BASE": str(self.root), **context.variables}
 
     def fail(self, code, subject, reason):
@@ -416,6 +421,7 @@ class _Pipeline:
             self.result.generation = generate_workflow(
                 self.context.config, output=path, suite_builder=suite_builder,
                 shell_renderer=shell_renderer, before_save=before_save, after_save=self.after_save,
+                suite_variables=self.log_variables,
                 required_operations=self.context.application.required_operations(self.context.config) if self.context.application.required_operations else (),
                 check_report=self.report,
             )

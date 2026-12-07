@@ -106,6 +106,7 @@ def generate_workflow(
     ] | None = None,
     before_save: Callable[[GenerationContext], None] | None = None,
     after_save: Callable[[GenerationContext], None] | None = None,
+    suite_variables: dict[str, str] | None = None,
     required_operations: tuple[str, ...] = (),
     check_report: GenerationCheckReport | None = None,
 ) -> GenerationResult:
@@ -113,6 +114,7 @@ def generate_workflow(
 
     Definition output defaults to ``<output_repo>/<workflow_name>.def`` for
     ecFlow and ``.json`` for takler. An explicit ``output`` is used as supplied.
+    The engine seeds ``suite_variables`` before the application configures the suite.
     Definition callbacks run immediately before and after ``save_suite``.
 
     Shell mode does not create an engine or backend. Its renderer owns the
@@ -151,7 +153,7 @@ def generate_workflow(
     )
     check_output_path(output_path, stage="definition.preflight", report=report)
 
-    engine = WorkflowEngine(backend_cls())
+    engine = WorkflowEngine(backend_cls(), suite_variables=suite_variables)
     suite = suite_builder(config, engine)
     if not isinstance(suite, Node) or suite.parent is not None or suite.node_type.value != "suite":
         report.fail("GEN_SUITE_INVALID", "definition.save", "suite", "builder must return a detached suite from the selected engine")
