@@ -7,8 +7,8 @@
   "properties": {
     "scheduler":       {"type": "string", "enum": ["slurm", "donau", "local"], "default": "local", "description": "Target scheduler backend."},
     "job_name":        {"type": "string", "description": "Job name. slurm --job-name / donau -n."},
-    "output":          {"type": "string", "description": "Stdout path. slurm --output / donau -oo."},
-    "error":           {"type": "string", "description": "Stderr path. slurm --error / donau -eo."},
+    "output":          {"type": "string", "description": "Stdout path. Bare %j denotes the batch job ID: slurm --output emits %j, donau -oo emits %J. Donau copies %% pairs and other text verbatim. Local uses the literal path."},
+    "error":           {"type": "string", "description": "Stderr path. slurm --error / donau -eo. Uses the same job ID placeholder rules as output."},
     "nodes":           {"type": "string", "description": "Number of nodes. slurm --nodes / donau -nn."},
     "ntasks":          {"type": "string", "description": "Total task count. slurm --ntasks (no donau equivalent)."},
     "ntasks_per_node": {"type": "string", "description": "Tasks per node. slurm --ntasks-per-node / donau -tpn."},

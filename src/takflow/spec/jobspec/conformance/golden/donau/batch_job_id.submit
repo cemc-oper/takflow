@@ -1,0 +1,5 @@
+#!/bin/bash
+#DSUB -oo forecast.%J.out
+#DSUB -eo forecast.%J.err
+
+echo "running ${0##*/}"

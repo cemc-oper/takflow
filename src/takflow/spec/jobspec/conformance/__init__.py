@@ -34,6 +34,7 @@ BODY = 'echo "running ${0##*/}"\n'
 #: job_name, nodes, ntasks_per_node, time, queue, project, application, memory,
 #: requeue.
 CASES: Dict[str, ResourceSpec] = {
+    "batch_job_id": ResourceSpec(output="forecast.%j.out", error="forecast.%j.err"),
     # Parallel forecast task (mcv-style).
     "fcst_parallel": ResourceSpec(
         job_name="mcv_fcst",

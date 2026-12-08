@@ -1,0 +1,5 @@
+#!/bin/bash
+#SBATCH --output=forecast.%j.out
+#SBATCH --error=forecast.%j.err
+
+echo "running ${0##*/}"
