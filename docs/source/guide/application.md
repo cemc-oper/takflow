@@ -89,8 +89,12 @@ mapping 或文件，以保证覆盖先于派生。显式 definition `output` 仍
 | `required_operations(config)` | 返回已有后端操作名，复用公共能力预检，不建立新 IR |
 
 `BuildContext.template_context()` 返回只读外层 mapping，包含 config、paths、brand、
-components、machine、variables、两个 build_info 行以及领域贡献。底层 config 及嵌套领域对象
+components、machine、variables、多行字符串 `build_info` 以及领域贡献。底层 config 及嵌套领域对象
 仍是 Python 模型，按只读契约消费。
+
+`build_info` 依次包含生成文件警告和生成器信息，行间用换行符分隔。Shell 模板使用
+`{{ build_info | indent('# ', first=true) }}` 为每行添加注释符。Fortran namelist
+可将前缀换为 `'! '`，纯文本模板可直接写 `{{ build_info }}`。
 
 `include_raw`、`invoke_script`、`mark_build_include`、`include_machine`、
 `render_orvix_resource_block`、`render_slurm_resource_block`、stdout/stderr 是领域贡献不可覆写的

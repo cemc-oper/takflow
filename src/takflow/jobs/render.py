@@ -11,7 +11,7 @@ from jinja2 import Environment, FileSystemLoader, TemplateError, pass_context
 from jinja2.runtime import Context
 
 from takflow._files import io_failure_reason
-from takflow.build_info import _current_build_info_lines
+from takflow.build_info import _current_build_info_lines, format_build_info
 from takflow.checks import (
     GenerationCheckReport,
     GenerationCheckError,
@@ -331,12 +331,10 @@ def _render_single_job_file(
             text, "include", source or f"template:{included.name}", config.workflow_mode, stage="build",
         )
 
-    build_info_lines = _current_build_info_lines()
     data = {
         **(template_context or {}),
         "config": config,
-        "build_info_warning": build_info_lines["warning"],
-        "build_info_detail": build_info_lines["info"],
+        "build_info": format_build_info(_current_build_info_lines()),
         **output_log_dict,
     }
     ecflow = config.workflow_mode == "ecflow"

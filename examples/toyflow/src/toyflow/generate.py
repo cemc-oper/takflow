@@ -8,7 +8,7 @@ from typing import Optional, Union
 from jinja2 import Environment, FileSystemLoader
 
 from takflow.build.assets import copy_resource_entries
-from takflow.build_info import get_build_info, get_build_info_lines
+from takflow.build_info import format_build_info, get_build_info, get_build_info_lines
 from takflow.flow.generate import generate_workflow as generate_workflow_service
 from takflow.jobs.provenance import resource_source, source_block
 from takflow.observability import (
@@ -58,11 +58,9 @@ def render_config(
     env = Environment(loader=FileSystemLoader(str(workflow_repo_base)), lstrip_blocks=True)
     template = env.get_template("config/config.sh.j2")
 
-    build_info_lines = toyflow_build_info_lines()
     rendered = template.render(
         config=config,
-        build_info_warning=build_info_lines["warning"],
-        build_info_detail=build_info_lines["info"],
+        build_info=format_build_info(toyflow_build_info_lines()),
     )
 
     output_file_name = "config.h" if config.workflow_mode == "ecflow" else "config.sh"

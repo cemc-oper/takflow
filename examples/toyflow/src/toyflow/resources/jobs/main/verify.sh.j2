@@ -1,7 +1,6 @@
 #! /usr/bin/env bash
 #
-# {{ build_info_warning }}
-# {{ build_info_detail }}
+{{ build_info | indent('# ', first=true) }}
 #
 # 检验作业（serial）—— 由 engine hook（hooks.py 的 add_verify_task）注入的任务，
 # 扩展包注入任务时同时提供作业模板，与 mcv-oper-workflow 的模式一致。

@@ -176,7 +176,7 @@ def test_component_selection_once_and_context_contributions(tmp_path):
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize("key", ["config", "paths", "build_info_detail", "invoke_script", "include_machine"])
+@pytest.mark.parametrize("key", ["config", "paths", "build_info", "invoke_script", "include_machine"])
 def test_reserved_context_conflicts(tmp_path, key):
     with pytest.raises(ConfigValidationError, match="APPLICATION_CONTEXT_CONFLICT"):
         with application(tmp_path, context=lambda ctx: {key: "bad"}).prepare(config_data()):

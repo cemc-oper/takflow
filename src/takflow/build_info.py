@@ -59,6 +59,11 @@ def get_build_info_lines(build_info: BuildInfo, tool_name: str) -> dict[str, str
     }
 
 
+def format_build_info(lines: Mapping[str, str]) -> str:
+    """Join the warning and generator details as plain text for a template."""
+    return "\n".join((lines["warning"], lines["info"]))
+
+
 def _current_build_info_lines() -> dict[str, str]:
     scoped = _scoped_lines.get()
     if scoped is not None:
@@ -66,4 +71,4 @@ def _current_build_info_lines() -> dict[str, str]:
     return get_build_info_lines(get_build_info("unknown"), "takflow")
 
 
-__all__ = ["BuildInfo", "get_build_info", "get_build_info_lines", "build_info_scope"]
+__all__ = ["BuildInfo", "get_build_info", "get_build_info_lines", "format_build_info", "build_info_scope"]

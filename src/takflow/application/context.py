@@ -8,6 +8,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from takflow.application.inputs import ComponentSelection, ResolvedResourceLayer, TemplateOutput
+from takflow.build_info import format_build_info
 from takflow.checks import GenerationCheckReport
 from takflow.config import BaseWorkflowConfig
 
@@ -90,7 +91,6 @@ class BuildContext(Generic[ConfigT]):
             "config": self.config, "paths": self.paths, "brand": self.brand,
             "components": self.components, "machine": self.machine,
             "variables": self.variables,
-            "build_info_warning": self.build_info["warning"],
-            "build_info_detail": self.build_info["info"],
+            "build_info": format_build_info(self.build_info),
             **self.domain_context,
         })

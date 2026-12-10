@@ -1,7 +1,6 @@
 #! /usr/bin/env bash
 #
-# {{ build_info_warning }}
-# {{ build_info_detail }}
+{{ build_info | indent('# ', first=true) }}
 #
 # 预报作业（parallel）—— 资源需求来自配置的 forecast.resource（TaskResource）。
 

@@ -51,7 +51,7 @@ jobspec 契约升级和 orvix pin 更新可以分别发生，不做机械同步 
 | `takflow.observability` | Execution 运行环境、任务映射和静态 definition manifest 导出 |
 | `takflow.build.assets` | `copy_resource_entries` 按路径映射独立复制资源 |
 | `takflow.config.credentials` | 凭证钩子注册与片段渲染，写出 `0600` 凭证配置 |
-| `takflow.build_info` | `BuildInfo`、`get_build_info`、`get_build_info_lines`、`build_info_scope` |
+| `takflow.build_info` | `BuildInfo`、`get_build_info`、`get_build_info_lines`、`format_build_info`、`build_info_scope` |
 
 可选依赖不改变默认导入契约：没有 takler 包时可以导入 `takflow` 和
 `takflow.flow.backends.takler`，但实例化 `TaklerBackend` 会明确抛出 `ImportError`。可选

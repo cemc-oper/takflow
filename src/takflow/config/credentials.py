@@ -11,10 +11,12 @@ from dataclasses import dataclass
 from contextvars import ContextVar
 from enum import Enum
 from pathlib import Path
+from textwrap import indent
 from typing import Dict, Optional, TYPE_CHECKING
 
 from jinja2 import Environment, FileSystemLoader
 
+from takflow.build_info import format_build_info
 from takflow.config.validation import load_config_data
 from takflow.flow.hook import BaseHookRegistry, create_hook_decorator
 from takflow.jobs.provenance import resource_source, source_block
@@ -128,8 +130,7 @@ def render_credential(
     parts = [
         "#!/usr/bin/env bash",
         "#",
-        f"# {build_info_lines['warning']}",
-        f"# {build_info_lines['info']}",
+        indent(format_build_info(build_info_lines), "# "),
         "#",
         "# 敏感信息配置 - 请注意保护该文件",
         "#",
