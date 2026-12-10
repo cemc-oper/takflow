@@ -92,7 +92,7 @@ mapping 或文件，以保证覆盖先于派生。显式 definition `output` 仍
 components、machine、variables、两个 build_info 行以及领域贡献。底层 config 及嵌套领域对象
 仍是 Python 模型，按只读契约消费。
 
-`include_raw`、`invoke_script`、`mark_build_include`、`ecflow_include`、`include_machine`、
+`include_raw`、`invoke_script`、`mark_build_include`、`include_machine`、
 `render_orvix_resource_block`、`render_slurm_resource_block`、stdout/stderr 是领域贡献不可覆写的
 保留名称，由 config/job 等构建或渲染阶段按需注入，**不是** `BuildContext.template_context()`
 自身返回的字段。直接调用该方法的业务代码不能假定这些 helper 已存在；资源指令注册见

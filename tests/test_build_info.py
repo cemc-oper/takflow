@@ -66,12 +66,10 @@ def test_job_stage_comments_use_the_output_path_and_selected_layer(tmp_path, def
     for layer in (base, site):
         layer.mkdir()
     shebang = "#!/bin/bash"
-    source_shebang = shebang
     if deferred:
         shebang = "%includenopp <%MACHINE_INCLUDE%/shebang_bash.sh>"
-        source_shebang = "{{ ecflow_include('<%MACHINE_INCLUDE%/shebang_bash.sh>', directive='includenopp') }}"
     (base / "copy.sh.j2").write_text(
-        source_shebang + "\n{% include 'serial.j2' %}\n{{ ecflow_include('<common/head.h>') }}\n",
+        shebang + "\n{% include 'serial.j2' %}\n%include <common/head.h>\n",
         encoding="utf-8",
     )
     (base / "serial.j2").write_text("echo base\n", encoding="utf-8")
@@ -97,9 +95,8 @@ def test_job_stage_comments_use_the_output_path_and_selected_layer(tmp_path, def
     assert rendered.splitlines()[:3] == [
         shebang, "# JOB base:copy.sh.j2", "# BUILD OUTPUT jobs/renamed.ecf",
     ]
-    if deferred:
-        assert rendered.splitlines()[3] == "# INCLUDE [ecflow] <%%MACHINE_INCLUDE%%/shebang_bash.sh>"
     assert "# BEGIN include [build] site:serial.j2\n" in rendered
     assert "\necho site\n" in rendered
     assert "# END include [build] site:serial.j2\n" in rendered
-    assert "# INCLUDE [ecflow] <common/head.h>\n%include <common/head.h>" in rendered
+    assert "%include <common/head.h>" in rendered.splitlines()
+    assert "# INCLUDE [ecflow]" not in rendered

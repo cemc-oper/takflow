@@ -69,7 +69,7 @@ takler 会再用 Jinja 展开生成的 job 模板。helper 为 inline 正文保�
 
 作业头部的资源指令由 `takflow.jobs.headers` 提供：ORVIX 资源块与原生 Slurm 资源块。
 直接使用 Jinja 的调用方可将 `RESOURCE_TEMPLATE_HELPERS` 注册到模板环境，并提供工作流配置。
-这些 helper 与 `include_raw`、`invoke_script`、`ecflow_include`、`include_machine` 一样，
+这些 helper 与 `include_raw`、`invoke_script`、`include_machine` 一样，
 是构建/渲染阶段注入的保留名称，应用贡献的模板上下文不能覆写，见[应用声明](application.md)。
 
 指令的字段来源、回退顺序与载体差异见[作业资源描述](jobspec.md)和[资源载体](carriers.md)。
@@ -80,9 +80,8 @@ takler 会再用 Jinja 展开生成的 job 模板。helper 为 inline 正文保�
 非空片段使用 `BEGIN include`／`END include`。ecFlow 在生成期实际展开的内容增加 `[build]`
 阶段标签，Shell/takler 嵌入块不带该标签；外部 `invoke_script` 只保留调用行，不伪造嵌入正文来源。
 
-保留给原生预处理的 include 由 `ecflow_include()` 生成 `# INCLUDE [ecflow] <片段>` 和原指令；
-`[ecflow]` 表示延后处理，不是资源层名称。任意模板中直接写出的字面 `%include` 不会被自动改写，
-嵌套 Jinja include 可用 `mark_build_include(body)` 显式标记。
+模板直接写原生 `%include`，由 ecFlow 在作业创建时展开。构建期的嵌套 Jinja include 可用
+`mark_build_include(body)` 显式标记。
 
 完整的来源标签、公共 head/tail 和 machine 引用规则见[资源层](resource-layers.md)。
 

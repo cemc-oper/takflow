@@ -85,7 +85,7 @@ $toyflow_out/
 └── ecflow/include/common/   # head.h / configure.h / tail.h
 ```
 
-可以打开 `toyflow.def` 和 `jobs/main/forecast.ecf`，对照 `flow.py`、YAML 和作业模板检查每一行来自哪里。作业中的 `# JOB` 和 `# BUILD OUTPUT` 分别定位源模板与本步输出，`# INCLUDE [ecflow]` 标记留给 ecFlow 预处理的 include；配置和 include 文件用成对的 `BEGIN include`／`END include` 注释包裹来源片段。这些注释用于人工追踪，不是额外的运行命令。标准构建还在 `generation_manifest.json` 中保存机器可读的产物来源，toyflow 的独立命令不发布该清单。
+可以打开 `toyflow.def` 和 `jobs/main/forecast.ecf`，对照 `flow.py`、YAML 和作业模板检查每一行来自哪里。作业中的 `# JOB` 和 `# BUILD OUTPUT` 分别定位源模板与本步输出，原生 `%include` 由 ecFlow 在作业创建时展开。配置和 include 文件用成对的 `BEGIN include`／`END include` 注释包裹来源片段。这些注释用于人工追踪，不是额外的运行命令。标准构建还在 `generation_manifest.json` 中保存机器可读的产物来源，toyflow 的独立命令不发布该清单。
 
 默认 `external` 模式的作业片段可直接核对：
 
@@ -93,7 +93,6 @@ $toyflow_out/
 # JOB toyflow:jobs/main/forecast.sh.j2
 # BUILD OUTPUT jobs/main/forecast.ecf
 ...
-# INCLUDE [ecflow] <common/head.h>
 %include <common/head.h>
 ...
 "${OUTPUT_REPO_BASE}"/scripts/main/run_forecast.sh

@@ -53,10 +53,9 @@ Shell/takler 嵌入块不带该标签。外部 `invoke_script` 只保留父作�
 纯空白正文也不添加空来源块。ecFlow 注释中的字面 `%` 会按原生规则写成 `%%`，takler 标记则避免
 在第二轮 Jinja 中被当作模板语法。
 
-ecFlow 生成作业还用 `# BUILD OUTPUT <输出根相对路径>` 标明本步产物。保留给原生预处理的 include
-由 `ecflow_include()` 生成 `# INCLUDE [ecflow] <片段>` 和原指令；`[ecflow]` 表示延后处理，不是资源层
-名称。任意模板中直接写出的字面 `%include` 不会被自动改写；嵌套 Jinja include 可用
-`mark_build_include(body)` 显式标记，见[作业 API](../reference/jobs.rst)。
+ecFlow 生成作业还用 `# BUILD OUTPUT <输出根相对路径>` 标明本步产物。原生 `%include` 指令在
+作业创建时由 ecFlow 展开。构建期的嵌套 Jinja include 可用 `mark_build_include(body)` 显式标记，
+见[作业 API](../reference/jobs.rst)。
 
 随包提供的 ecFlow/takler head、tail 和选定 requeue 片段在资源源码中自带 `BEGIN include`／
 `END include` 来源块，因此原生引擎展开后仍能定位片段。它们不是 resource 复制阶段临时注入的注释；

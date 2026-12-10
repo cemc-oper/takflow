@@ -24,7 +24,6 @@ from takflow.checks import (
 from takflow.checks.diagnostics import template_failure
 from takflow.jobs.headers import RESOURCE_TEMPLATE_HELPERS
 from takflow.jobs.provenance import (
-    ecflow_include,
     job_source,
     prepared_source,
     resource_source,
@@ -338,7 +337,6 @@ def _render_single_job_file(
         "config": config,
         "build_info_warning": build_info_lines["warning"],
         "build_info_detail": build_info_lines["info"],
-        "ecflow_include": ecflow_include,
         **output_log_dict,
     }
     ecflow = config.workflow_mode == "ecflow"

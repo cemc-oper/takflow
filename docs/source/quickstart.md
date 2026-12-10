@@ -104,7 +104,7 @@ toyflow/
 └── post/plot                # 后处理绘图（serial 作业，trigger: main/forecast）
 ```
 
-打开 `/tmp/toyflow_output/toyflow.def` 和 `/tmp/toyflow_output/jobs/main/forecast.ecf`，可以对照源码检查节点、变量和资源指令的来源。`# JOB`、`# BUILD OUTPUT`、`# INCLUDE [ecflow]` 以及成对的 `BEGIN include`／`END include` 注释用于追踪模板、输出和 include 片段，不是额外的运行命令。标准构建的机器可读来源记录见[标准构建](guide/build.md)，作业与嵌入脚本的标记布局见[资源层](guide/resource-layers.md)。完整产物树见 [toyflow README](https://github.com/cemc-oper/takflow/tree/main/examples/toyflow)。
+打开 `/tmp/toyflow_output/toyflow.def` 和 `/tmp/toyflow_output/jobs/main/forecast.ecf`，可以对照源码检查节点、变量和资源指令的来源。`# JOB`、`# BUILD OUTPUT` 以及成对的 `BEGIN include`／`END include` 注释用于追踪模板、输出和 include 片段，不是额外的运行命令。标准构建的机器可读来源记录见[标准构建](guide/build.md)，作业与嵌入脚本的标记布局见[资源层](guide/resource-layers.md)。完整产物树见 [toyflow README](https://github.com/cemc-oper/takflow/tree/main/examples/toyflow)。
 
 默认配置使用 `script_invoke_mode: external`，所以业务脚本保留为调用行，不会生成 `BEGIN script` 嵌入块。当前作业的相关片段如下：
 
@@ -112,7 +112,6 @@ toyflow/
 # JOB toyflow:jobs/main/forecast.sh.j2
 # BUILD OUTPUT jobs/main/forecast.ecf
 ...
-# INCLUDE [ecflow] <common/head.h>
 %include <common/head.h>
 ...
 "${OUTPUT_REPO_BASE}"/scripts/main/run_forecast.sh

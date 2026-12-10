@@ -72,15 +72,6 @@ def job_source(text: str, source: str, mode: str, *, output: Path | None = None)
     return marker + text
 
 
-def ecflow_include(target: str, *, directive: str = "include") -> str:
-    """Identify a deferred include while leaving the target and directive intact."""
-    marker = _comment(f"# INCLUDE [ecflow] {target}", "ecflow")
-    statement = f"%{directive} {target}"
-    if _SHEBANG_INCLUDE.fullmatch(statement):
-        return f"{statement}\n{marker}"
-    return f"{marker}\n{statement}"
-
-
 def source_block(text: str, kind: str, source: str, mode: str = "shell", *, stage: str | None = None) -> str:
     """Enclose an expanded statement without modifying its body."""
     if not text.strip():
