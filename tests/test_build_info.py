@@ -17,7 +17,7 @@ def render_header(tmp_path: Path) -> str:
     template_root = tmp_path / "templates"
     template_root.mkdir(exist_ok=True)
     (template_root / "job.sh.j2").write_text(
-        "{{ build_info | indent('# ', first=true) }}\n",
+        "# {{ build_info | indent('# ') }}\n",
         encoding="utf-8",
     )
     output_root = tmp_path / "output"

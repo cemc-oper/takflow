@@ -37,11 +37,11 @@ def put(root, name, text, mode=0o644):
 @pytest.fixture
 def resources(tmp_path):
     root = tmp_path / "resources"
-    put(root, "config/config.sh.j2", "{{ build_info | indent('# ', first=true) }}\nDOMAIN=ready\n")
+    put(root, "config/config.sh.j2", "# {{ build_info | indent('# ') }}\nDOMAIN=ready\n")
     put(root, "scripts/on/task.sh", "#!/usr/bin/env bash\nprintf '%s' unchanged\n")
     put(root, "scripts/off/disabled.sh", "invalid disabled content\n", 0o000)
     put(root, "jobs/on/task.sh.j2", """#!/usr/bin/env bash
-{{ build_info | indent('# ', first=true) }}
+# {{ build_info | indent('# ') }}
 {% if config.workflow_mode == 'ecflow' %}
 %include <config.h>
 {% else %}
@@ -112,7 +112,7 @@ def test_full_build_cannot_reuse_a_script_removed_from_sources(tmp_path, resourc
 
 
 def test_build_info_in_namelist_output(tmp_path, resources):
-    put(resources, "config/input.nml.j2", "{{ build_info | indent('! ', first=true) }}\n&model\n/\n")
+    put(resources, "config/input.nml.j2", "! {{ build_info | indent('! ') }}\n&model\n/\n")
     app = application(resources, outputs=(TemplateOutput("config/input.nml.j2", "config/input.nml"),))
     with app.prepare(data(tmp_path / "out", mode="shell")) as context:
         run_stage(context, "config")
