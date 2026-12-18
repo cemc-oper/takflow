@@ -109,6 +109,7 @@ REQUIRED = {
         "test_native_ksh93_delivers_signals_during_invocation_and_wait[external]",
         "test_native_rebuild_reads_public_head_after_component_override_is_removed",
         "test_native_orvix_resource_variables_and_application_default",
+        "test_native_orvix_placeholders_follow_task_and_family_edits",
         "test_native_shared_resource_header_follows_parent_edits[None]",
         "test_native_shared_resource_header_follows_parent_edits[False]",
         "test_native_shared_resource_header_follows_parent_edits[True]",

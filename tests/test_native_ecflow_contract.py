@@ -701,3 +701,50 @@ def test_native_ecflow_checks_isolate_commands_includes_and_jobs(tmp_path, resou
     checked = check_artifacts(manifest=result.manifest_path, parse=True).checks[0]
     assert checked["status"] == "failed" and checked["object"] == str(result.workflow_output)
     assert "line 2" in checked["reason"] and "private_definition_text" not in repr(checked)
+
+
+def test_native_orvix_placeholders_follow_task_and_family_edits(tmp_path):
+    from takflow.jobs.headers import render_orvix_resource_block
+
+    _, output, scripts, _ = _save_suite(tmp_path)
+    header = render_orvix_resource_block(workflow_mode="ecflow", project="demo", requeue=False)
+    source = scripts / "smoke.ecf"
+    source.write_text(f"#!/bin/bash\n{header}\ntrue\n")
+    original = source.read_bytes()
+    assert header.splitlines().count("#ORVIX memory=%MEMORY:%") == 1
+    assert "%comment" not in header and "ecfmicro" not in header
+
+    defs = ecflow.Defs(str(output))
+    task = defs.find_abs_node("/native_gate/smoke")
+    parent = task.get_parent()
+
+    def check(label, expected):
+        destination = tmp_path / label
+        control = ecflow.JobCreationCtrl()
+        control.set_dir_for_job_creation(str(destination))
+        defs.check_job_creation(control)
+        assert source.read_bytes() == original
+        if expected is None:
+            assert "UNDEFINED_LIMIT" in control.get_error_msg()
+            return
+        assert not control.get_error_msg(), control.get_error_msg()
+        job, = destination.rglob("*.job0")
+        lines = job.read_text().splitlines()
+        assert [line for line in lines if line.startswith("#ORVIX memory=")] == [f"#ORVIX memory={expected}"]
+        assert "#ORVIX requeue=false" in lines
+
+    check("unset", "")
+    parent.add_variable("MEMORY", "8G")
+    check("inherited", "8G")
+    task.add_variable("MEMORY", "4G")
+    check("override", "4G")
+    task.add_variable("MEMORY", "")
+    check("empty", "")
+    task.add_variable("MEMORY", "0")
+    check("zero", "0")
+    task.delete_variable("MEMORY")
+    check("restored", "8G")
+    parent.delete_variable("MEMORY")
+    check("removed", "")
+    task.add_variable("MEMORY", "%UNDEFINED_LIMIT%")
+    check("invalid", None)
