@@ -6,13 +6,12 @@ pytest
 
 ## orvix 一致性测试（对拍）
 
-jobspec 契约的消费侧验收门，针对 vendor 副本（同步自 orvix @
-`spec/jobspec/ORVIX_VERSION` pin）做两层断言：
+测试使用 `spec/jobspec/ORVIX_VERSION` 固定的 Orvix 版本和契约副本。
 
-1. **渲染稳定性**：takflow 渲染器（`build_script(CASES[name])`）必须逐字节复现
-   vendor 的 `conformance/vectors/<name>.sh`——即渲染器仍遵守契约的标准向量；
-2. **翻译对拍**：pin 版本的 `orvix generate --scheduler X` 作用于 vendor 向量，
-   输出必须等于 vendor 的 `golden/X/<name>.submit`。
+1. **渲染稳定性**　用 `build_script(CASES[name])` 逐字节复现资源模型能表达的脚本。
+   `empty_assignments` 和 `conditional_values` 包含运行期占位或条件覆盖，直接使用脚本文本。
+2. **翻译结果**　对全部脚本运行 `orvix generate --scheduler X`，分别与
+   `golden/X/<name>.submit` 比较。测试同时核对脚本清单，避免新增样例被遗漏。
 
 第 2 层需要 `orvix` 二进制（CI 从 pin 的 orvix 源码构建）：
 
@@ -24,6 +23,25 @@ ORVIX_BIN=/path/to/orvix pytest tests/test_conformance.py
 
 普通 `pytest` 的可选依赖跳过不代表 CI 契约通过。声明必测的专用 CI job 改用下述严格门禁，缺依赖、漏收集或跳过会失败。
 
+## JobSpec 2 升级兼容性
+
+下面是用原生 ecFlow 5.12.0 创建 MCV `run_copy_dir` 作业后，显式调用
+`orvix generate --scheduler slurm` 得到的内存参数。这里只验证脚本翻译。
+该任务自身的 `ORVIX_SCHEDULER` 为 `local`，按任务定义生成时没有 Slurm 参数。
+
+| TakFlow 模板 | Orvix 解析器 | 未定义 `MEMORY` | 显式空字符串 | `8G` / `4G` / `0` |
+|---|---|---|---|---|
+| 条件块 | JobSpec 1 | 省略 | `--mem=` | 均保留 |
+| 条件块 | JobSpec 2 | 省略 | 省略 | 均保留 |
+| 单行空回退 | JobSpec 1 | `--mem=` | `--mem=` | 均保留 |
+| 单行空回退 | JobSpec 2 | 省略 | 省略 | 均保留 |
+
+复测时分别用两个版本构建同一份工作流，保持生成的 `.ecf` 不变。
+先不设置内存，再在父节点设置 `8G`，在任务上依次设置 `4G`、`0` 和空字符串。
+每次用 `check_job_creation()` 生成新的 `.job0`，把同一份作业交给两个版本的
+`orvix generate`，比较 `.submit` 中所有以 `#SBATCH --mem=` 开头的行。
+检查完整行才能区分省略参数和生成空参数。只使用支持 JobSpec 2 的提交端处理单行空回退模板。
+
 ## 固定依赖与必测门禁
 
 `scripts/run_contract_tests.py` 是 CI 和本地复查共用入口。测试文件必须存在，指定检查必须实际收集并通过；专用契约线还校验 case 数量，拒绝 skip、xfail、xpass 和 deselection。基础线只允许非必测的可选测试跳过，必要测试在 setup/call/teardown 任一阶段被禁用都会失败。普通 pytest 的原有 skip 语义保留。
@@ -31,9 +49,9 @@ ORVIX_BIN=/path/to/orvix pytest tests/test_conformance.py
 | CI job | 固定来源与环境 | 必测内容及失败条件 |
 |---|---|---|
 | `test` | Python 3.10/3.11/3.12/3.13；消费本仓库 uv.lock 安装 takflow 与 dev 依赖，不安装 takler/ecFlow | 导入时确认两个可选引擎均不存在，运行完整测试。必测入口覆盖公共配置、jobspec、serializer、标准 CLI／管线、有效配置／扩展组合、可选输入、失败恢复及 Bash 外部脚本的字面路径与参数 |
-| `conformance` | `spec/jobspec/ORVIX_VERSION` 的完整 commit，使用该源码的 go.mod；Python 依赖消费框架 uv.lock | 18 个契约文件的 vendor 对照，16 项向量与 golden 检查，3 项 ORVIX 转换与公共原生 Slurm 头的逐行对照。缺少 binary、用例、实际执行或发生漂移均失败 |
-| `takler` | `spec/takler/TAKLER_VERSION` 的完整 commit、该修订自身 uv.lock、Python 3.13 及 conformance job 的 orvix artifact | 17 项用例核对父级资源调整、标准构建、定义加载、原生 job 创建、inline／external 的 Bash 执行，以及本地 direct 执行、拒绝串行／并行直接 Slurm。连续两次 attempt 用命令替身核对 ORVIX 提交、元数据取消参数和父级 scheduler。公共头尾用例核对当前 attempt 的身份和退出码 |
-| `native-ecflow` | Ubuntu 24.04 的 `python3-ecflow=5.12.0-1build3`、系统 Python 3.12 和 `ksh93u+m` | 16 项原生用例覆盖同一任务两次 try 的 ORVIX、历史 Slurm 命令参数与本地直接执行、三态 requeue、定义读取、job 展开、缺 include、同目录撤下组件覆盖、ORVIX 资源继承、machine 更新、inline／external 的 Bash 调用，以及 Ksh93 前台调用和两处 wait 收到 SIGTERM 的处理 |
+| `conformance` | `spec/jobspec/ORVIX_VERSION` 的完整 commit，使用该源码的 go.mod；Python 依赖消费框架 uv.lock | 核对固定副本、脚本清单、资源模型渲染和三个后端的预期输出，逐行比较三种 requeue 策略下的 ORVIX 转换与原生 Slurm 头。缺少 binary、用例、实际执行或发生漂移均失败 |
+| `takler` | `spec/takler/TAKLER_VERSION` 的完整 commit、该修订自身 uv.lock、Python 3.13 及 conformance job 的 orvix artifact | 核对父级资源调整、标准构建、定义加载、原生 job 创建、inline／external 的 Bash 执行，以及本地 direct 执行、拒绝串行／并行直接 Slurm。连续两次 attempt 用命令替身核对 ORVIX 提交、元数据取消参数和父级 scheduler。公共头尾用例核对当前 attempt 的身份和退出码 |
+| `native-ecflow` | Ubuntu 24.04 的 `python3-ecflow=5.12.0-1build3`、系统 Python 3.12 和 `ksh93u+m` | 原生用例覆盖空赋值和继承恢复、同一任务两次 try 的 ORVIX、历史 Slurm 命令参数与本地直接执行、三态 requeue、定义读取、job 展开、缺 include、同目录撤下组件覆盖、ORVIX 资源继承、machine 更新、inline／external 的 Bash 调用，以及 Ksh93 前台调用和两处 wait 收到 SIGTERM 的处理 |
 | `build` | 从 sdist 构建 wheel，隔离环境安装 wheel 与 toyflow | 三个冒烟脚本检查公共API/包数据、标准CLI及toyflow生成；必须来自当前site-packages，拒绝editable或PYTHONPATH源码遮蔽 |
 
 orvix artifact 仅在 vendor 和严格对拍通过后上传；takler job 依赖其成功，下载后核对 pin、SHA-256 并恢复执行权限。没有改用当前 runtime 工作树或浮动 main。升级 pin 必须在权威仓库修复并验收合同，框架不增加一套模拟 runtime 来取得通过。
