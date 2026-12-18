@@ -530,8 +530,8 @@ def test_native_shared_resource_header_follows_parent_edits(tmp_path, fallback):
                 "requeue": None if policy is None else str(policy).lower(), "application": None,
             }
             for key, value in expect.items():
-                assert [line for line in lines if line.startswith(f"#ORVIX {key}=")] == (
-                    [] if value is None else [f"#ORVIX {key}={value}"])
+                expected = "" if value is None else value
+                assert [line for line in lines if line.startswith(f"#ORVIX {key}=")] == [f"#ORVIX {key}={expected}"]
             native = [shlex.split(line)[1] for line in lines if line.startswith("#SBATCH ")]
             for key, option in (("nodes", "nodes"), ("ntasks-per-node", "ntasks-per-node"),
                                 ("queue", "partition"), ("memory", "mem"), ("time", "time"),
@@ -551,7 +551,7 @@ def test_native_shared_resource_header_follows_parent_edits(tmp_path, fallback):
         assert all(job.read_bytes() == content for job, content in previous.items())
 
     # Remove only scalars on the loaded definition. The fixed task first
-    # inherits its parent's value, then both tasks lose the memory directive.
+    # inherits its parent's value, then Orvix receives a blank assignment.
     defs.find_abs_node("/suite/fcst/fixed").delete_variable("MEMORY")
     native_family.delete_variable("JOB_OUTPUT")
     for label, memory in (("inherited", "10G"), ("removed", None)):
@@ -566,9 +566,9 @@ def test_native_shared_resource_header_follows_parent_edits(tmp_path, fallback):
         assert len(jobs) == 2
         for job in jobs:
             lines = job.read_text().splitlines()
-            for prefix in ("#ORVIX memory=", "#SBATCH --mem="):
-                assert [line for line in lines if line.startswith(prefix)] == (
-                    [prefix + memory] if memory else [])
+            assert [s for s in lines if s.startswith("#ORVIX memory=")] == ["#ORVIX memory=" + (memory or "")]
+            assert [s for s in lines if s.startswith("#SBATCH --mem=")] == (
+                ["#SBATCH --mem=" + memory] if memory else [])
             for prefix in ('#ORVIX output="', '#SBATCH --output="'):
                 output, = [line for line in lines if line.startswith(prefix)]
                 assert output.endswith('.%A_%a.%04j.%j%j.out"') and "/parent log/" not in output

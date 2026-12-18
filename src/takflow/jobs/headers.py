@@ -15,6 +15,7 @@ from takflow.jobs.submission.variables import (
 )
 from takflow.jobspec import CANONICAL_KEYS, ResourceSpec, TaskResource
 from takflow.jobspec.render import orvix_directive, slurm_directive
+from takflow.spec.jobspec import load_schema
 
 
 def _job_resource_spec(
@@ -55,9 +56,8 @@ def _resource_directive(field: str, variable: str, fallback, mode: str, native_s
     if isinstance(fallback, bool):
         fallback = str(fallback).lower()
     if mode == "ecflow":
-        if field == "requeue" and (native_slurm or fallback is None):
-            fragment = "requeue" if native_slurm else "orvix-requeue"
-            return f"%include <common/{fragment}-%{variable}:{fallback or 'unset'}%.h>"
+        if field == "requeue" and native_slurm:
+            return f"%include <common/requeue-%{variable}:{fallback or 'unset'}%.h>"
         ref = f"%{variable}%" if fallback is None else f"%{variable}:{fallback}%"
         if native_slurm:
             line = slurm_directive(field, ref, engine_reference=True)
@@ -118,6 +118,11 @@ def _workflow_resource_block(
     lines = []
     for field in CANONICAL_KEYS:
         value = getattr(spec, field)
+        # An empty ecFlow fallback emits key= for Orvix to omit. Keep native
+        # Slurm's conditional lines and any explicit (including log) defaults.
+        if (mode == "ecflow" and not native_slurm and field in RESOURCE_VARIABLES
+                and value is None and load_schema()["properties"][field]["x-orvix-empty"] == "omit"):
+            value = ""
         if engine and field in ("output", "error"):
             lines.append(_engine_log_directive(field, value, mode, native_slurm,
                                                inherit_log_defaults=inherit_log_defaults))

@@ -119,7 +119,7 @@ def test_orvix_helper_uses_workflow_resource_policy(
         elif template_default:
             assert "#ORVIX application=%APPLICATION:template-app%" in rendered
         else:
-            assert "#ORVIX application=%APPLICATION%" in rendered
+            assert "#ORVIX application=%APPLICATION:%" in rendered
     else:
         if mode == "takler":
             if entry == "job":
@@ -142,8 +142,8 @@ def test_orvix_helper_uses_workflow_resource_policy(
 @pytest.mark.parametrize("job_type", ["serial", "parallel"])
 def test_ecflow_optional_layout_and_walltime_alias(job_type):
     omitted = render_orvix_resource_block(job_type=job_type, workflow_mode="ecflow")
-    assert "#ORVIX time=%WALLTIME%" in omitted
-    for line in ("#ORVIX nodes=%NODES%", "#ORVIX ntasks-per-node=%TASKS_PER_NODE%"):
+    assert "#ORVIX time=%WALLTIME:%" in omitted
+    for line in ("#ORVIX nodes=%NODES:%", "#ORVIX ntasks-per-node=%TASKS_PER_NODE:%"):
         assert (line in omitted) == (job_type == "parallel")
     explicit = render_orvix_resource_block(
         job_type=job_type, nodes=2, ntasks_per_node=8,
@@ -230,3 +230,29 @@ def test_ecflow_template_validates_inputs_before_binding_node_variables(tmp_path
             run_stage(context, "job")
             lines = (output / "jobs/on/task.ecf").read_text().splitlines()
             assert lines.count("#ORVIX project=%WCKEY:p%") == lines.count("#ORVIX queue=%QUEUE:q%") == 1
+
+
+def test_orvix_missing_resources_use_single_ecflow_references():
+    header = render_orvix_resource_block(job_type="parallel", workflow_mode="ecflow", exclusive=True)
+    assert header.splitlines() == [
+        "#ORVIX scheduler=slurm", '#ORVIX job-name="%JOB_NAME:%"',
+        '#ORVIX output="%JOB_OUTPUT:%"', '#ORVIX error="%JOB_ERROR:%"',
+        "#ORVIX nodes=%NODES:%", "#ORVIX ntasks-per-node=%TASKS_PER_NODE:%",
+        "#ORVIX time=%WALLTIME:%", "#ORVIX queue=%QUEUE:normal%",
+        "#ORVIX project=%WCKEY:%", "#ORVIX application=%APPLICATION:%",
+        "#ORVIX exclusive", "#ORVIX memory=%MEMORY:%", "#ORVIX requeue=%REQUEUE:%",
+    ]
+
+
+def test_orvix_empty_fallback_does_not_replace_explicit_or_native_defaults():
+    fields = dict(workflow_mode="ecflow", memory="0", requeue=False,
+                  output="%ECF_JOBOUT%.out", error="/logs/failure")
+    header = render_orvix_resource_block(**fields)
+    assert "#ORVIX memory=%MEMORY:0%" in header
+    assert "#ORVIX requeue=%REQUEUE:false%" in header
+    assert '#ORVIX error="%JOB_ERROR:/logs/failure%"' in header
+    assert '#ORVIX output="%ECF_JOBOUT%.out"' in header
+    native = render_slurm_resource_block(workflow_mode="ecflow")
+    assert "#SBATCH --mem=%MEMORY%" in native.splitlines()
+    assert "#SBATCH --mem=%MEMORY:%" not in native
+    assert "%include <common/requeue-%REQUEUE:unset%.h>" in native

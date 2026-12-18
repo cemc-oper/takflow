@@ -98,13 +98,23 @@ set_resource_variables(task, TaskResource(time="00:40:00"))
 
 ecFlow 在声明资源的 suite、family 或 task 上写入标量。常用变量有 `QUEUE`、`WCKEY`、`APPLICATION`、`NODES`、`TASKS_PER_NODE`、`WALLTIME`、`MEMORY`、`REQUEUE`、`JOB_NAME`、`JOB_OUTPUT` 和 `JOB_ERROR`。ORVIX 的提交命令另外读取 `ORVIX_SCHEDULER` 来选择实际调度器。
 
-源作业或其 include 包含所选载体的完整指令，例如 ORVIX 的 `#ORVIX memory=%MEMORY%` 或原生 Slurm 的 `#SBATCH --mem=%MEMORY%`。创建作业时，ecFlow 从 task 向上查找标量，再采用模板回退，例如 `%WALLTIME:06:00:00%`。可选字段在两处都无值时，生成的作业中会省略整行。已加载定义可直接用 `family.add_variable("MEMORY", "8G")` 首次声明内存，用 `task.add_variable("MEMORY", "4G")` 覆盖，用 `task.delete_variable("MEMORY")` 恢复继承。再删除 family 上的声明，下一次创建的作业就会恢复模板回退或省略该行。
+创建作业时，ecFlow 从 task 向上查找标量，再采用模板回退，例如 `%WALLTIME:06:00:00%`。
+使用 Orvix 时，允许忽略空值的资源在没有模板默认值时使用空回退，例如 `#ORVIX memory=%MEMORY:%`。
+变量缺失或显式为空时，ecFlow 作业会含有 `#ORVIX memory=`，Orvix 在生成提交脚本时省略该项。
+`MEMORY=0` 则保留零值。原生 Slurm 继续使用 ecFlow 条件块，变量未定义时省略整行。
+
+**升级顺序**　先部署支持 [JobSpec 2](../reference/jobspec-schema.md) 的 Orvix，再使用新模板。
+旧版 Slurm 后端会把空赋值翻译成 `#SBATCH --mem=`。
+
+在已加载的定义中可用 `family.add_variable("MEMORY", "8G")` 声明内存，
+用 `task.add_variable("MEMORY", "4G")` 覆盖，用 `task.delete_variable("MEMORY")` 恢复继承。
+再删除 family 上的声明，下一次创建作业时恢复模板回退或省略内存请求。
 
 将 Slurm 日志路径统一声明在工作流定义里的应用，可在 `Application.context` 返回 `inherit_workflow_log_paths=True`，MCV 已采用此方式。标准构建会在 ecFlow suite 或 takler flow 根节点设置 `JOB_OUTPUT` 和 `JOB_ERROR` 的默认值，分别使用本次作业的输出路径及其 `.err` 路径。需要单独设置日志路径时，可在对应节点声明 `output` 或 `error`。删除下级节点的覆盖后，作业会重新继承上级值。
 
 日志文件名可以同时含有 ecFlow 和 Slurm 的占位符。通过 takflow 的节点 API 传入原始路径即可。在原生 ecFlow Python API 中，可用 `node.add_variable(ecflow_resource_variables({"JOB_OUTPUT": "/log dir/%A_%a.%j.out"}))` 写入所需的百分号转义。该函数由 `takflow.jobs.submission.variables` 导出，只返回传入的标量。升级已有产物时，用同一次构建生成的定义和源作业配套加载。
 
-ecFlow 在没有 requeue 回退的 ORVIX 模板中按 `REQUEUE` 选择公共 include。使用标准 Application 时启用 `use_public_resources` 并将输出的 `ecflow/include` 加入 `ECF_INCLUDE`。原生 Slurm 模板可以使用 `%include <common/requeue.h>`，只有有效 False 产生 `#SBATCH --no-requeue`。takler 用第二轮 Jinja 处理缺失值与布尔值。公共片段保留各自的调度器用途说明。ecFlow 在作业创建时展开 `%include`，空片段不发出调度指令。来源块与处理阶段见[资源层](resource-layers.md)。
+未设置 requeue 回退时，Orvix 模板使用 `#ORVIX requeue=%REQUEUE:%`。使用标准 Application 时启用 `use_public_resources` 并将输出的 `ecflow/include` 加入 `ECF_INCLUDE`。原生 Slurm 模板可以使用 `%include <common/requeue.h>`，只有有效 False 产生 `#SBATCH --no-requeue`。takler 用第二轮 Jinja 处理缺失值与布尔值。公共片段保留各自的调度器用途说明。ecFlow 在作业创建时展开 `%include`，空片段不发出调度指令。来源块与处理阶段见[资源层](resource-layers.md)。
 
 示例见 `examples/toyflow` 的 `resources/jobs/` 模板。
 
