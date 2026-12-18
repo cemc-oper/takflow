@@ -5,7 +5,7 @@ from the orvix repo, pinned via ``src/takflow/spec/jobspec/ORVIX_VERSION``
 (CI verifies the vendored copy matches orvix @ that pin). The two test layers
 are the consumer-side acceptance gate:
 
-  1. render stability — ``build_script(CASES[name])`` must reproduce the
+  1. render stability — ``build_script(CASES[name])`` must reproduce the model-backed
      vendored ``vectors/<name>.sh`` byte for byte (takflow's renderer still
      honors the contract's canonical vectors);
   2. translation conformance — the pinned ``orvix generate --scheduler X``
@@ -30,6 +30,7 @@ from takflow.spec.jobspec.conformance import (
     CASES,
     LEADING_BLANK_CASES,
     SCHEDULERS,
+    VECTOR_NAMES,
     build_script,
 )
 
@@ -51,10 +52,11 @@ orvix_required = pytest.mark.skipif(
     reason="orvix binary not found (set ORVIX_BIN or add to PATH)",
 )
 
-CASE_NAMES = sorted(CASES)
+def test_all_contract_vectors_are_exercised():
+    assert VECTOR_NAMES == sorted(p.stem for p in VECTORS_DIR.glob("*.sh"))
 
 
-@pytest.mark.parametrize("name", CASE_NAMES)
+@pytest.mark.parametrize("name", sorted(CASES))
 def test_rendered_script_matches_committed_vector(name):
     """The committed vector must equal what build_script() produces now."""
     committed = (VECTORS_DIR / f"{name}.sh").read_text(encoding="utf-8")
@@ -87,7 +89,7 @@ def test_public_slurm_header_matches_orvix_conversion(tmp_path, requeue):
 
 @orvix_required
 @pytest.mark.parametrize("scheduler", SCHEDULERS)
-@pytest.mark.parametrize("name", CASE_NAMES)
+@pytest.mark.parametrize("name", VECTOR_NAMES)
 def test_orvix_generate_matches_golden(name, scheduler):
     orvix = _find_orvix()
     vector = VECTORS_DIR / f"{name}.sh"

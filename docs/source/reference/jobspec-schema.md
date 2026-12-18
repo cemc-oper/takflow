@@ -7,8 +7,8 @@ Python 侧的应用（takflow 及其上层应用）和 Go 侧的 `orvix` 通过�
 
 | 项目 | 当前值 | 权威文件 |
 |---|---|---|
-| jobspec 契约版本 | `1.0.1` | `src/takflow/spec/jobspec/VERSION` |
-| orvix 来源 pin | `59855f64e3c21e2b6e361ccee695e4ddd4d22dbf`（`v0.3.0`） | `src/takflow/spec/jobspec/ORVIX_VERSION` |
+| jobspec 契约版本 | `2.0.0` | `src/takflow/spec/jobspec/VERSION` |
+| orvix 来源 pin | `24e1df7b7004d3ce49d6b20802f59a646e244f57` | `src/takflow/spec/jobspec/ORVIX_VERSION` |
 
 本表是当前只读副本的可读展示，权威值始终以包内文件为准；执行 vendor 同步时必须同步核对本表。
 takflow 包版本不随这里的契约版本或 pin 机械变化，详见
@@ -41,6 +41,14 @@ nodelist, job_type, memory, dependency, requeue
 除 `requeue`（布尔，默认 `true`）与 `exclusive` 外，所有键的值均为字符串：指令层不做
 数值转换，避免 Go 侧与 Python 侧各自解析产生漂移；带类型的易用性由上层
 `TaskResource`（见 [作业资源描述](../guide/jobspec.md)）提供。
+
+## 脚本参数规则
+
+`x-orvix-argument` 决定能否省略参数，只有 `exclusive` 支持裸键。
+`x-orvix-empty` 决定如何处理空赋值。值为 `omit` 时，Orvix 在同名覆盖前忽略空占位。
+生效的 `scheduler` 和 `dependency` 使用 `error`，空值会阻止提交。
+含有空占位的脚本向量直接交给 Orvix 验证。配置模型仍要求显式的 `memory`、`queue`
+和 `time` 含有非空白字符。
 
 ## 所有权规则
 

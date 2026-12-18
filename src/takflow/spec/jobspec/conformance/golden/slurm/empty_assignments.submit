@@ -1,0 +1,5 @@
+#!/bin/bash
+#SBATCH --job-name=optional
+#SBATCH --cpus-per-task=4
+
+echo "running ${0##*/}"

@@ -1,0 +1,5 @@
+#!/bin/bash
+#DSUB -n optional
+#DSUB -R "cpu=4"
+
+echo "running ${0##*/}"

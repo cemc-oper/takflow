@@ -1,0 +1,6 @@
+#!/bin/bash
+#SBATCH --exclusive
+#SBATCH --mem=8G
+#SBATCH --no-requeue
+
+echo "running ${0##*/}"

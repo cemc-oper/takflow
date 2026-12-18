@@ -1,0 +1,5 @@
+#!/bin/bash
+#DSUB -R "mem=4G"
+#DSUB --exclusive
+
+echo "running ${0##*/}"

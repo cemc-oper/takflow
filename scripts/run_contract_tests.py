@@ -70,6 +70,7 @@ REQUIRED = {
         "tests/test_generation_checks.py::test_slsubmit6_generation_support_is_explicit[takler-donau]",
     ),
     "orvix": tuple(f"tests/test_conformance.py::{name}" for name in (
+        "test_all_contract_vectors_are_exercised",
         "test_rendered_script_matches_committed_vector",
         "test_orvix_generate_matches_golden",
         "test_public_slurm_header_matches_orvix_conversion",
@@ -228,8 +229,9 @@ def main():
         return 2
     expected = None
     if args.suite == "orvix":
-        from takflow.spec.jobspec.conformance import CASES, SCHEDULERS
-        expected = len(CASES) * (1 + len(SCHEDULERS)) + 3  # requeue policies in the native header comparison
+        from takflow.spec.jobspec.conformance import CASES, SCHEDULERS, VECTOR_NAMES
+        # Vector inventory, model rendering, backend translations and three requeue policies.
+        expected = 1 + len(CASES) + len(VECTOR_NAMES) * len(SCHEDULERS) + 3
     elif args.suite in ("takler", "native"):
         expected = len(required)
     targets = ["tests"] if args.suite == "base" else sorted({name.split("::", 1)[0] for name in required})

@@ -1,6 +1,6 @@
 """Conformance cases shared between vector reproduction and tests.
 
-Each case is a :class:`~takflow.jobspec.model.ResourceSpec` describing generic,
+Each renderable case is a :class:`~takflow.jobspec.model.ResourceSpec` describing generic,
 scheduler-neutral resources (``scheduler`` is left at the default so it is not
 pinned in the vector — the backend is chosen by ``orvix generate --scheduler``).
 
@@ -76,6 +76,10 @@ CASES: Dict[str, ResourceSpec] = {
     ),
 }
 
+# Raw script vectors include assignments that are intentionally not valid
+# ResourceSpec inputs. Only Orvix translates them, after engine expansion.
+VECTOR_NAMES = sorted(CASES.keys() | {"conditional_values", "empty_assignments"})
+
 #: Cases whose vector starts with blank line(s) before the shebang.
 LEADING_BLANK_CASES = frozenset({"serial_leading_blank"})
 
@@ -92,4 +96,4 @@ def build_script(spec: ResourceSpec, leading_blank: bool = False) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["SCHEDULERS", "CASES", "build_script", "SHEBANG", "BODY", "LEADING_BLANK_CASES"]
+__all__ = ["SCHEDULERS", "CASES", "VECTOR_NAMES", "build_script", "SHEBANG", "BODY", "LEADING_BLANK_CASES"]

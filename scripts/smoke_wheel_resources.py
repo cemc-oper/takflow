@@ -21,6 +21,7 @@ from takflow.spec.jobspec.conformance import (
     CASES,
     LEADING_BLANK_CASES,
     SCHEDULERS,
+    VECTOR_NAMES,
     build_script,
 )
 from _wheel_smoke import check_installed_package
@@ -33,11 +34,11 @@ def main() -> None:
             raise SystemExit(f"wheel smoke requires a clean environment without {dependency}")
 
     root = files("takflow.spec.jobspec")
-    vectors = [f"conformance/vectors/{name}.sh" for name in sorted(CASES)]
+    vectors = [f"conformance/vectors/{name}.sh" for name in VECTOR_NAMES]
     goldens = [
         f"conformance/golden/{scheduler}/{name}.submit"
         for scheduler in SCHEDULERS
-        for name in sorted(CASES)
+        for name in VECTOR_NAMES
     ]
     required = [
         "jobspec.schema.json",
