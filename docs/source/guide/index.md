@@ -49,6 +49,7 @@ resource-layers
 
 jobspec
 carriers
+reconcile
 ```
 
 ```{toctree}
