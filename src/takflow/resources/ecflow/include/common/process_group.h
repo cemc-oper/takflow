@@ -78,11 +78,15 @@ ecf_stop_group() {
     # Do not block on a process that escaped the group.
     if kill -0 "$ecf_child" 2>/dev/null; then return 1; fi
     wait "$ecf_child" 2>/dev/null || :
+    ecf_abort_budget || return 1
+    echo "business group stopped and child reaped: $ecf_child" >&2
+}
+
+ecf_abort_budget() {
     ecf_clock || return 1
     ecf_left=$((ecf_deadline - ecf_now - 1))
     [ "$ecf_left" -gt 0 ] || return 1
     if [ "$ecf_left" -lt "$ecf_abort_seconds" ]; then ecf_abort_seconds=$ecf_left; fi
-    echo "business group stopped and child reaped: $ecf_child" >&2
 }
 
 ecf_release_group() {

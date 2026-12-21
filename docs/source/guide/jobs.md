@@ -63,6 +63,29 @@ init、complete 和 abort：业务返回 0 后继续执行下一步，业务返�
 该选项不管理脱离进程组的后台服务、远端 MPI 进程或其他作业步骤。Shell 和 Takler
 工作流保留原有的调用方式。
 
+#### Slurm 重排
+
+通过 Orvix 提交的串行 Slurm 作业还可以在公共 head 前启用重排检查。计算节点必须能运行
+`scontrol show job` 并查询当前任务的 ecFlow 变量。
+
+```jinja
+%include <common/slurm_requeue.h>
+%include <common/head.h>
+{{ invoke_script("scripts/cleanup.sh", process_group=true) }}
+%include <common/tail.h>
+```
+
+Orvix 的 `requeue=false` 产生 `--no-requeue`。`true` 保留集群默认行为。
+收到 TERM 时先清理业务，再查询本作业实际生效的 `Requeue`。
+值为 0 时按普通失败路径上报。值为 1 或结果未知时暂缓 abort，避免在 Slurm 可能重启
+同一个作业时提前触发 ecFlow 重试。普通业务返回非零仍按原退出码上报。
+
+重启后核对 `SLURM_RESTART_COUNT`、Slurm 记录、提交脚本和 ecFlow 当前尝试。
+原任务仍为 active 且 RID 相同时复用本次运行。任务在第一次 init 前就被重排时，
+只有仍为 submitted 且 RID 为空才允许首次 init。身份不符时停止，不再执行业务。
+原尝试复用后业务脚本从头执行，适用于能够安全重复执行的操作。
+若最终取消或无法上报，请使用[终态核验入口](reconcile.md)。
+
 ### takler 与 Shell 的调用
 
 这两种后端的 `invoke_script()` 同样把 inline 业务放进独立的前台子 Shell。脚本 `exit 0` 后
