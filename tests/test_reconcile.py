@@ -65,6 +65,8 @@ class Simulation:
         if cmd[0] == "squeue":
             return self.queue
         if cmd[0] == "scontrol":
+            if "job" in cmd:
+                return getattr(self, "controller", "")
             return "ClusterName = " + self.cluster
         if cmd[0] == "sacct":
             assert "-D" in cmd
@@ -274,3 +276,75 @@ def test_cli_defaults_to_read_only(sim, monkeypatch, capsys):
     assert SECRET not in raw
     assert json.loads(raw)["decision"] == "eligible"
     assert not sim.callbacks
+
+
+@pytest.mark.parametrize("final", ["running-cancel", "pending-cancel", "preempted"])
+def test_confirmed_terminal_after_requeue_or_preemption(sim, final):
+    sim.controller = f"JobId=17 JobName=clean UserId=user(7) Command={sim.submit}"
+    if final == "preempted":
+        sim.rows = [MAIN.replace("FAILED", "PREEMPTED"), BATCH]
+        sim.controller += f" Restarts=0 JobState=PREEMPTED SubmitTime={TIME}"
+    else:
+        sim.rows = [MAIN.replace("FAILED", "REQUEUED"), BATCH, EXTERN]
+        sim.controller += f" Restarts=1 JobState=CANCELLED SubmitTime={END}"
+        if final == "pending-cancel":
+            sim.rows.append(PENDING.replace(TIME, END))
+        else:
+            sim.rows.extend(
+                [
+                    MAIN.replace("FAILED", "CANCELLED").replace(TIME, END),
+                    BATCH.replace(TIME, END),
+                ]
+            )
+    assert sim.run()[0] == "applied"
+    assert sim.run()[0] == "skip"
+    assert len(sim.callbacks) == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "Restarts=0",
+        "JobState=RUNNING",
+        "Command=/other",
+        "JobId=18",
+        "UserId=other",
+        "JobName=other",
+        "SubmitTime=other",
+    ],
+)
+def test_requeue_requires_same_controller_record(sim, change):
+    sim.rows = [MAIN.replace("FAILED", "REQUEUED"), BATCH, PENDING.replace(TIME, END)]
+    sim.controller = f"JobId=17 JobName=clean UserId=user(7) Command={sim.submit} Restarts=1 JobState=CANCELLED SubmitTime={END} {change}"
+    assert sim.run() == ("review", "restart-mismatch")
+    assert not sim.callbacks
+
+
+def test_reject_discontinuous_requeues_or_unfinished_older_steps(sim):
+    sim.rows = [MAIN.replace("FAILED", "REQUEUED"), BATCH, PENDING]
+    assert sim.run()[1] == "discontinuous-requeue"
+    sim.rows[1] = BATCH.replace(END, "Unknown")
+    assert sim.run() == ("wait", "unfinished-step")
+    assert not sim.callbacks
+
+
+def test_requeue_can_be_submitted_after_old_batch_finishes(sim):
+    cleanup = "2026-12-21T05:37:17"
+    submit = "2026-12-21T05:37:18"
+    start = "2026-12-21T05:39:19"
+    finish = "2026-12-21T05:39:20"
+    sim.controller = f"JobId=17 JobName=clean UserId=user(7) Command={sim.submit} Restarts=1 JobState=CANCELLED SubmitTime={submit}"
+    sim.rows = [
+        MAIN.replace("FAILED", "REQUEUED"),
+        BATCH.replace(END, cleanup),
+        EXTERN,
+        MAIN.replace("FAILED", "CANCELLED")
+        .replace(TIME, submit, 1)
+        .replace(TIME, start)
+        .replace(END, finish),
+        BATCH.replace(TIME, start).replace(END, finish),
+    ]
+    sim.args.apply = False
+    assert sim.run()[0] == "eligible"
+    sim.rows[1] = BATCH.replace(END, finish)
+    assert sim.run() == ("review", "discontinuous-requeue")

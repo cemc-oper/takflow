@@ -20,7 +20,16 @@ from pathlib import Path
 
 import yaml
 
-ABNORMAL = {"FAILED", "CANCELLED", "TIMEOUT", "NODE_FAIL", "OUT_OF_MEMORY", "BOOT_FAIL", "DEADLINE"}
+ABNORMAL = {
+    "PREEMPTED",
+    "FAILED",
+    "CANCELLED",
+    "TIMEOUT",
+    "NODE_FAIL",
+    "OUT_OF_MEMORY",
+    "BOOT_FAIL",
+    "DEADLINE",
+}
 FIELDS = "JobIDRaw,User,Cluster,JobName,State,Submit,Start,End,ElapsedRaw,NodeList,AllocNodes,WorkDir"
 CODES = {"eligible": 0, "applied": 0, "skip": 0, "wait": 2, "review": 3, "failed": 4}
 
@@ -122,8 +131,49 @@ def submitted_epoch(timestamp):
     return dt.datetime.strptime(raw, "%Y-%m-%dT%H:%M:%S%z").timestamp()
 
 
+def never_started(job, steps):
+    # Slurm can set Start=End when cancelling a never-dispatched job.
+    return (
+        not steps
+        and job["State"] == "CANCELLED"
+        and job["AllocNodes"] == "0"
+        and job["ElapsedRaw"] == "0"
+        and job["NodeList"] == "None assigned"
+        and job["Start"] in ("Unknown", job["End"])
+    )
+
+
+def verify_restarts(args, history):
+    """Distinguish a completed requeue chain from an unrelated recycled ID."""
+    for index, (next_job, _) in enumerate(history[1:]):
+        previous, steps = history[index]
+        # The main record can end seconds before batch cleanup and re-submission.
+        next_start = next_job["End"] if next_job["Start"] == "Unknown" else next_job["Start"]
+        check(
+            previous["State"] in ("REQUEUED", "PREEMPTED")
+            and previous["End"] <= next_job["Submit"] <= next_start <= next_job["End"]
+            and all(step["End"] <= next_start for step in steps),
+            "discontinuous-requeue",
+        )
+    # Fail closed after the controller forgets the job. Accounting alone does
+    # not give us the Slurm restart count or the original batch command.
+    record = command("scontrol", "show", "job", args.job_id, "-o")
+    attributes = dict(item.split("=", 1) for item in record.split() if "=" in item)
+    final = history[-1][0]
+    check(
+        attributes.get("JobId") == args.job_id
+        and attributes.get("Restarts") == str(len(history) - 1)
+        and attributes.get("JobName") == final["JobName"]
+        and attributes.get("UserId", "").split("(")[0] == final["User"]
+        and attributes.get("Command") == str(args.job) + ".submit"
+        and attributes.get("SubmitTime") == final["Submit"]
+        and attributes.get("JobState") == final["State"],
+        "restart-mismatch",
+    )
+
+
 def accounting(text, args, info, name, state):
-    rows = []
+    history = []
     for line in text.splitlines():
         fields = line.split("|")
         check(len(fields) == len(FIELDS.split(",")), "incomplete-accounting", "wait")
@@ -133,41 +183,47 @@ def accounting(text, args, info, name, state):
             "unexpected-accounting-id",
         )
         row["State"] = row["State"].partition(" ")[0]
-        rows.append(row)
-    mains = [r for r in rows if r["JobIDRaw"] == args.job_id]
-    check(mains, "no-accounting", "wait")
-    check(len(mains) == 1, "requeued-or-reused-id")
-    job = mains[0]
-    check(
-        job["User"] == info["user"] and job["JobName"] == name and job["WorkDir"] == info["submit_dir"],
-        "submission-mismatch",
-    )
-    stamp = dt.datetime.strptime(job["Submit"], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc)
-    check(-2 <= stamp.timestamp() - submitted_epoch(info["submitted_at"]) <= 30, "submit-time-mismatch")
-    for row in rows:
         check(
-            row["State"] in ABNORMAL | {"COMPLETED"}
+            row["State"] in ABNORMAL | {"COMPLETED", "REQUEUED"}
             and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", row["End"]),
             "unfinished-step",
             "wait",
         )
-    check(job["State"] in ABNORMAL, "normal-slurm-exit")
-    if state == "active":
-        batch = [r for r in rows if r["JobIDRaw"] == args.job_id + ".batch"]
-        check(len(batch) == 1, "missing-or-ambiguous-batch", "wait")
-        check(batch[0]["State"] in ABNORMAL and int(job["AllocNodes"]) > 0, "batch-state-conflict")
+        if row["JobIDRaw"] == args.job_id:
+            check(
+                row["User"] == info["user"]
+                and row["JobName"] == name
+                and row["WorkDir"] == info["submit_dir"],
+                "submission-mismatch",
+            )
+            history.append((row, []))
+        else:
+            check(history and row["State"] != "REQUEUED", "ambiguous-step", "wait")
+            history[-1][1].append(row)
+    check(history, "no-accounting", "wait")
+    first, last = history[0][0], history[-1][0]
+    stamp = dt.datetime.strptime(first["Submit"], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc)
+    check(-2 <= stamp.timestamp() - submitted_epoch(info["submitted_at"]) <= 30, "submit-time-mismatch")
+    check(last["State"] != "REQUEUED", "still-requeued", "wait")
+    check(last["State"] in ABNORMAL, "normal-slurm-exit")
+    if len(history) > 1 or last["State"] == "PREEMPTED":
+        verify_restarts(args, history)
+    if state == "submitted":
+        check(len(history) == 1 and never_started(*history[0]), "cannot-prove-unstarted")
     else:
-        # Slurm can set Start=End when cancelling a never-dispatched job.
-        check(
-            len(rows) == 1
-            and job["State"] == "CANCELLED"
-            and job["AllocNodes"] == "0"
-            and job["ElapsedRaw"] == "0"
-            and job["NodeList"] == "None assigned"
-            and job["Start"] in ("Unknown", job["End"]),
-            "cannot-prove-unstarted",
-        )
-    return job["State"]
+        for job, steps in history:
+            if job is last and len(history) > 1 and never_started(job, steps):
+                continue  # Cancelled while waiting for its next restart.
+            batch = [r for r in steps if r["JobIDRaw"] == args.job_id + ".batch"]
+            check(len(batch) == 1, "missing-or-ambiguous-batch", "wait")
+            check(
+                batch[0]["State"] in ABNORMAL
+                and int(job["AllocNodes"]) > 0
+                and job["Start"] <= batch[0]["Start"] <= job["End"]
+                and batch[0]["Start"] <= batch[0]["End"],
+                "batch-state-conflict",
+            )
+    return last["State"]
 
 
 class Attempt:
