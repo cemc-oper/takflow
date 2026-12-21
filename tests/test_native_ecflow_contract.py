@@ -748,3 +748,85 @@ def test_native_orvix_placeholders_follow_task_and_family_edits(tmp_path):
     check("removed", "")
     task.add_variable("MEMORY", "%UNDEFINED_LIMIT%")
     check("invalid", None)
+
+
+@pytest.mark.parametrize("shell", ["bash", "ksh93"])
+@pytest.mark.parametrize("mode", ["inline", "external"])
+def test_native_serial_group_wait(tmp_path, shell, mode):
+    from takflow.build import build
+    from test_build import application, data, put
+
+    executable = shutil.which(shell)
+    if not executable:
+        pytest.skip(f"{shell} is not available")
+    source, output = tmp_path / "source", tmp_path / "workflow"
+    put(source, "config/config.sh.j2", "# domain config\n")
+    put(source, "scripts/on/work.sh", """#!/bin/sh
+set -eu
+case "$MODE" in
+    wait|startup)
+        echo ready
+        sleep 20 ;;
+    *)
+        read -r line
+        test "$line" = "from stdin"
+        test "$1" = 'literal $1'
+        exit "$MODE" ;;
+esac
+""")
+    put(source, "jobs/on/run.sh.j2", """#!/usr/bin/env bash
+%include <common/head.h>
+%include <config.h>
+if [ "$MONITOR" = on ]; then set -m; fi
+before=$-
+{{ invoke_script("scripts/on/work.sh", "literal $1", process_group=true) }}
+[ "$before" = "$-" ]
+%include <common/tail.h>
+""")
+
+    def suite_builder(config, engine):
+        suite = engine.Suite(config.workflow_name)
+        suite.add_variables({"ECF_FILES": str(output / "jobs/on"),
+                             "ECF_INCLUDE": f"{output}/ecflow/include:{output}/config"})
+        suite.add_task("run")
+        return suite
+
+    app = application(source, suite_builder=suite_builder, use_public_resources=True)
+    with app.prepare(data(output, invoke=mode, machine_name=None)) as context:
+        definition = build(context).workflow_output
+    control = ecflow.JobCreationCtrl()
+    control.set_dir_for_job_creation(str(tmp_path / "jobs"))
+    ecflow.Defs(str(definition)).check_job_creation(control)
+    assert not control.get_error_msg(), control.get_error_msg()
+    job, = (tmp_path / "jobs").rglob("*.job0")
+    client = put(tmp_path, "bin/ecflow_client", '#!/bin/sh\necho "${1%%=*}"\n', 0o755)
+    env = {**os.environ, "PATH": f"{client.parent}:{os.environ['PATH']}"}
+    for position, monitor, expected in (
+        ("0", "off", 0), ("0", "on", 0), ("7", "off", 7),
+        ("wait", "off", 143), ("startup", "off", 143),
+    ):
+        # Inject TERM deterministically during the small window before $! is recorded.
+        if position == "startup":
+            register = 'ecf_register_group "$!"'
+            assert job.read_text().count(register) == 1
+            job.write_text(job.read_text().replace(register, 'kill -TERM "$$"\n' + register))
+        log = tmp_path / f"{position}-{monitor}.log"
+        with log.open("w") as stream, subprocess.Popen(
+            [executable, job], env=dict(env, MODE=position, MONITOR=monitor),
+            stdin=subprocess.PIPE, stdout=stream, stderr=subprocess.STDOUT, text=True,
+            start_new_session=True,
+        ) as proc:
+            try:
+                if position == "wait":
+                    deadline = time.monotonic() + 5
+                    while "ready" not in log.read_text().splitlines():
+                        assert proc.poll() is None and time.monotonic() < deadline, log.read_text()
+                        time.sleep(.01)
+                    proc.send_signal(signal.SIGTERM)
+                proc.communicate("from stdin\n", timeout=10)
+                assert proc.returncode == expected, log.read_text()
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+        calls = [line for line in log.read_text().splitlines() if line.startswith("--")]
+        assert calls == ["--init", "--abort" if expected else "--complete"], log.read_text()
