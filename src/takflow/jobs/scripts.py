@@ -73,13 +73,15 @@ def _script_template_helpers(
     def include_raw(script_path: str) -> str:
         return embed_script(script_path, "include")
 
-    def invoke_script(script_path: str, *args: str) -> str:
+    def invoke_script(script_path: str, *args: str, process_group: bool = False) -> str:
         """Invoke a business script; arguments are literal strings, not shell code.
 
         Callbacks belong to the parent job. Keep exits, shell options,
         variables and directory changes inside the business invocation. Do not
         put this command in an if/AND/OR list: that can disable errexit inside.
-        Configuration fragments should use include_raw instead.
+        Configuration fragments should use include_raw instead. On Linux ecFlow
+        jobs with the public lifecycle, process_group opts a serial invocation
+        into interruptible waiting and bounded shutdown of its descendants.
         """
         arguments = " ".join(shlex.quote(arg) for arg in args)
         workflow = config.workflow_mode
@@ -119,6 +121,17 @@ def _script_template_helpers(
                     "    *93*) trap : 0; trap - 0 ;;\n"
                     "esac\n"
                     + invocation
+                )
+            if process_group and workflow == "ecflow":
+                # Monitor mode assigns $! its own PGID. Only enable it for the fork.
+                return (
+                    "%include <common/process_group.h>\n"
+                    "ecf_prepare_group\n"
+                    f"(\n:\nset +m\n{invocation}\n) &\n"
+                    'ecf_register_group "$!"\n'
+                    # The OR list belongs on wait, never on the business invocation.
+                    'wait "$ecf_child" || ( exit $? )\n'
+                    "ecf_release_group\n"
                 )
             # A comment-only marker task still needs a command inside (...).
             return f"(\n:\n{invocation}\n)\n"

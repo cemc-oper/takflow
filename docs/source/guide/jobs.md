@@ -42,8 +42,26 @@ jobs 目录时，完整 `build` 要求本轮已渲染相应 job；分步 `workfl
 init、complete 和 abort：业务返回 0 后继续执行下一步，业务返回 7 时父作业上报 abort 并以 7 退出。
 业务脚本自行处理可恢复的错误，也需要自行等待和检查后台任务。
 
-让 `invoke_script()` 作为独立的前台命令运行；将它放在 `if` 条件或 `&&`、`||` 的条件位置
+让 `invoke_script()` 独占一行。把它放在 `if` 条件或 `&&`、`||` 的条件位置
 可能抑制脚本所依赖的 `set -e`。
+
+#### 串行作业的信号处理
+
+默认在前台执行业务。对于 Linux 上使用公共 head、tail 的串行 ecFlow 作业，可以显式启用独立进程组。
+
+```jinja
+{{ invoke_script("scripts/cleanup.sh", process_group=true) }}
+```
+
+将公共 `ecflow/include` 目录加入 `ECF_INCLUDE`，使 `common/process_group.h` 可见。
+该选项需要 Bash 或 ksh93、Linux procfs、支持小数秒的 `sleep` 和 GNU `timeout`。
+父 Shell 仍等待业务结果。收到终止信号后，它只向本次创建的进程组转发 TERM。
+约 4 秒后仍有进程存活时发送 KILL，再观察约 2 秒。确认业务组退出并回收子进程后，
+父 Shell 才上报 abort。清理和回调共用约 16 秒的预算，部署时需核对调度器的宽限期。
+组身份无法确认、清理超时或回调失败时，应核对调度器终态和 ecFlow 的当前尝试。
+
+该选项不管理脱离进程组的后台服务、远端 MPI 进程或其他作业步骤。Shell 和 Takler
+工作流保留原有的调用方式。
 
 ### takler 与 Shell 的调用
 

@@ -257,3 +257,124 @@ def test_shell_business_job(tmp_path, mode):
     for path in (runner, job, script):
         assert path.stat().st_mode & 0o777 == 0o755
     check_business_job(tmp_path, runner, mode)
+
+
+def test_process_group_is_explicit_and_ecflow_only(tmp_path):
+    for workflow in ("ecflow", "shell"):
+        for mode in ("inline", "external"):
+            template = "{{ invoke_script('scripts/business.sh', process_group=true) }}"
+            rendered, _ = render(tmp_path / workflow / mode, "exit 7", mode,
+                                 workflow=workflow, template=template)
+            default, _ = render(tmp_path / "default" / workflow / mode, "exit 7", mode,
+                                workflow=workflow)
+            assert "process_group.h" not in default
+            if workflow == "ecflow":
+                assert "%include <common/process_group.h>" in rendered
+                assert 'wait "$ecf_child" || ( exit $? )' in rendered
+            else:
+                assert rendered == default
+
+
+@pytest.mark.parametrize("mode", ["inline", "external"])
+@pytest.mark.parametrize("behavior,rc", [
+    ("ok", 0), ("fail", 7), ("flush", 143), ("ignore", 143), ("orphan", 7),
+])
+def test_serial_process_group_shutdown(tmp_path, mode, behavior, rc):
+    """The old worker must not observe the next attempt after the abort callback."""
+    import signal
+    import time
+    from importlib.resources import files
+
+    worker = tmp_path / "worker.py"
+    worker.write_text("""import os, signal, time
+from pathlib import Path
+
+def mark(event):
+    with open("events", "a") as stream:
+        print(event, file=stream, flush=True)
+
+def terminate(*_):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    mark("term")
+    if os.environ["BEHAVIOR"] == "ignore":
+        return
+    time.sleep(.25)
+    mark("flushed")
+    raise SystemExit(143)
+
+signal.signal(signal.SIGTERM, terminate)
+Path("group").write_text(str(os.getpgrp()))
+mark("ready")
+for _ in range(1800):
+    if Path("retry").exists():
+        mark("overlap")
+        break
+    time.sleep(.01)
+""")
+    body = '''
+case "$BEHAVIOR" in
+  ok) exit 0 ;;
+  fail) exit 7 ;;
+  orphan)
+    python3 "$WORKER" &
+    while [ ! -s group ]; do sleep .01; done
+    exit 7 ;;
+  *) python3 "$WORKER" ;;
+esac
+'''
+    rendered, output = render(
+        tmp_path, body, mode, template="{{ invoke_script('scripts/business.sh', process_group=true) }}"
+    )
+    headers = files("takflow").joinpath("resources/ecflow/include/common")
+    job = tmp_path / "job"
+    source = "\n".join([headers.joinpath("head.h").read_text(),
+                        rendered.replace("%include <common/process_group.h>",
+                                         headers.joinpath("process_group.h").read_text()),
+                        headers.joinpath("tail.h").read_text()])
+    job.write_text("\n".join(line for line in source.splitlines() if line not in ("%nopp", "%end")))
+    client = tmp_path / "ecflow_client"
+    client.write_text("""#!/bin/sh
+echo "${1%%=*}" >> events
+if [ "$1" = --abort=trap ]; then
+    if [ -s group ] && /bin/kill -0 -- "-$(cat group)" 2>/dev/null; then
+        echo live-at-abort >> events
+    fi
+    touch retry
+fi
+""")
+    client.chmod(0o755)
+    event_file = tmp_path / "events"
+    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", BEHAVIOR=behavior,
+               WORKER=str(worker), OUTPUT_REPO_BASE=str(output))
+    with (tmp_path / "trace").open("w") as log, subprocess.Popen(
+        ["bash", job], cwd=tmp_path, env=env, stdout=log, stderr=log, start_new_session=True
+    ) as proc:
+        try:
+            if behavior in ("flush", "ignore"):
+                until = time.monotonic() + 6
+                while not (event_file.exists() and "ready" in event_file.read_text()):
+                    assert proc.poll() is None and time.monotonic() < until
+                    time.sleep(.01)
+                proc.send_signal(signal.SIGTERM)
+                time.sleep(.08)
+                proc.send_signal(signal.SIGTERM)
+            assert proc.wait(timeout=10) == rc, (tmp_path / "trace").read_text()
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                if (tmp_path / "group").exists():
+                    pgid = int((tmp_path / "group").read_text())
+                    try:
+                        if pgid > 1 and os.getsid(pgid) == proc.pid:
+                            os.killpg(pgid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+    events = event_file.read_text().splitlines()
+    assert [e for e in events if e.startswith("--")] == [
+        "--init", "--abort" if rc else "--complete"
+    ]
+    assert "overlap" not in events and "live-at-abort" not in events
+    if behavior in ("flush", "orphan"):
+        assert events.index("flushed") < events.index("--abort")
+    if behavior == "ignore":
+        assert "term" in events and "flushed" not in events
