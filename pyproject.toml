@@ -25,6 +25,7 @@ dependencies = [
 
 [project.scripts]
 takflow = "takflow.cli:main"
+takflow-reconcile = "takflow.jobs.reconcile:main"
 
 [project.optional-dependencies]
 observability = ["jsonschema>=4.10"]
