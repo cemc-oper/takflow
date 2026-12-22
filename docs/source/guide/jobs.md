@@ -86,6 +86,10 @@ Local 和 Donau 仍在前台调用业务。单独维护头尾、动态选择头�
 应独立确认各节点上的业务进程全部退出，再核对调度器记录和当前尝试。成功分支允许直接跳过 MPI。
 通过 SSH 自行启动的远程进程不受此判断保护。
 
+作业保留本地启动器返回给 `wait` 的退出码。多个 rank 同时失败时，MPI 启动器可能汇总为不同的
+非零值。排查时分别核对 rank 日志、`job failed: phase=running status=...` 和 Slurm 的
+`ExitCode`。例如 SC1 的 Intel MPI 曾在另一个 rank 被终止后返回 255，该站点的记账显示 127:0。
+
 #### Slurm 重排
 
 自动管理的 Slurm 作业在公共 head 前加载 `common/slurm_requeue.h`。计算节点必须能运行
@@ -94,7 +98,7 @@ Local 和 Donau 仍在前台调用业务。单独维护头尾、动态选择头�
 Orvix 的 `requeue=false` 产生 `--no-requeue`。`true` 保留集群默认行为。
 收到 TERM 时先清理业务，再查询本作业实际生效的 `Requeue`。
 值为 0 时按普通失败路径上报。值为 1 或结果未知时暂缓 abort，避免在 Slurm 可能重启
-同一个作业时提前触发 ecFlow 重试。普通业务返回非零仍按原退出码上报。
+同一个作业时提前触发 ecFlow 重试。普通业务返回非零时保留退出码，满足退出条件后上报 abort。
 
 重启后核对 `SLURM_RESTART_COUNT`、Slurm 记录、提交脚本和 ecFlow 当前尝试。
 原任务仍为 active 且 RID 相同时复用本次运行。任务在第一次 init 前就被重排时，
