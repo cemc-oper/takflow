@@ -58,8 +58,8 @@ def test_ecflow_resource_defaults_and_task_overrides(
     else:
         assert f"edit QUEUE '{expected_queue}'" in task_definition
     assert f"edit ORVIX_SCHEDULER '{scheduler}'" in defaults
-    cancel = RECONCILED_KILL_CMD if scheduler == "slurm" else 'orvix kill "%ECF_JOB%.info.yaml"'
-    assert f"edit ECF_KILL_CMD '{cancel}'" in defaults
+    # A standalone definition has no output tree or bundled runtime.
+    assert """edit ECF_KILL_CMD 'orvix kill "%ECF_JOB%.info.yaml"'""" in defaults
     assert "edit ECF_KILL_CMD " not in task_definition
     assert "edit ORVIX_SCHEDULER " not in task_definition
     assert "edit ECF_JOB_CMD " not in task_definition
@@ -120,26 +120,35 @@ def test_carrier_scope_and_explicit_local_declarations(tmp_path, carrier):
         assert f"edit {key} " not in children
 
 
-
-def test_local_tasks_switch_back_to_direct_orvix_kill_under_parallel_family(tmp_path):
+def test_built_local_tasks_switch_to_direct_orvix_kill_under_parallel_family(tmp_path):
+    from takflow.build import build
     from takflow.config import ShellWorkload
+    from test_build import application, data, put
 
-    engine = WorkflowEngine(EcflowBackend())
-    suite = engine.Suite("s")
-    workload = SlurmWorkload(project="test")
-    set_runtime(suite, workload, engine)
-    family = suite.add_family("model")
-    set_runtime(family, workload, engine, TaskResource(job_type="parallel"))
-    set_runtime(family.add_task("prepare"), ShellWorkload(submit_carrier="orvix"), engine)
-    family.add_task("forecast")
-    path = tmp_path / "s.def"
-    engine.save_suite(suite, path)
+    def build_suite(config, engine):
+        suite = engine.Suite(config.workflow_name)
+        set_runtime(suite, config.workload, engine)
+        family = suite.add_family("model")
+        set_runtime(family, config.workload, engine, TaskResource(job_type="parallel"))
+        set_runtime(family.add_task("prepare"), ShellWorkload(submit_carrier="orvix"), engine)
+        family.add_task("forecast")
+        return suite
+
+    source = tmp_path / "src"
+    put(source, "config/config.sh.j2", "# test\n")
+    put(source, "jobs/on/task.sh.j2", "# test\n")
+    raw = data(tmp_path / "out", machine_name=None, workload={"workload_type": "slurm", "project": "test"})
+    with application(source, suite_builder=build_suite).prepare(raw) as ctx:
+        path = build(ctx).workflow_output
     parents, tasks = path.read_text().split("task prepare\n")
     local, parallel = tasks.split("task forecast\n")
     assert parents.count(RECONCILED_KILL_CMD) == 1
     assert "edit ORVIX_SCHEDULER 'local'" in local
     assert """edit ECF_KILL_CMD 'orvix kill "%ECF_JOB%.info.yaml"'""" in local
     assert "edit ECF_KILL_CMD" not in parallel
+    # The standard build must not affect the next independent engine.
+    standalone = build_suite(ctx.config, WorkflowEngine(EcflowBackend()))
+    assert standalone.raw._variables["ECF_KILL_CMD"] == 'orvix kill "%ECF_JOB%.info.yaml"'
 
 
 @pytest.mark.parametrize("backend,scheduler,carrier,enabled", [

@@ -32,6 +32,7 @@ from takflow.jobs.headers import RESOURCE_TEMPLATE_HELPERS
 from takflow.jobs.render import render_jobs_from_directory
 from takflow.jobs.provenance import job_source, prepared_source, resource_source
 from takflow.jobs.submission import RECONCILED_KILL_CMD
+from takflow.jobs.submission.orvix import _build_kill_script
 from takflow.jobs.submission.variables import workflow_log_variables
 from takflow.config.credentials import CredentialHookPoint, get_credential_registry, render_credential
 from takflow.build.assets import _copy_resource_layers, copy_resource_entries
@@ -430,6 +431,7 @@ class _Pipeline:
 
         before = file_state(path)
         quote_token = _native_variable_quotes.set(True)
+        kill_token = _build_kill_script.set(self.result.mode == "ecflow")
         try:
             self.result.generation = generate_workflow(
                 self.context.config, output=path, suite_builder=suite_builder,
@@ -440,6 +442,7 @@ class _Pipeline:
             )
             path.chmod(0o755 if self.context.config.workflow_mode == "shell" else 0o644)
         finally:
+            _build_kill_script.reset(kill_token)
             _native_variable_quotes.reset(quote_token)
             try:
                 if path.is_file() and file_state(path) != before:

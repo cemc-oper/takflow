@@ -1,6 +1,7 @@
 """Submission and cancellation commands for the orvix carrier."""
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -12,6 +13,8 @@ RECONCILED_KILL_CMD = (
     '--host "%ECF_HOST%" --port "%ECF_PORT%" --task "%ECF_NAME%" '
     '--try-no "%ECF_TRYNO%" >> "%ECF_JOB%.kill" 2>&1'
 )
+# A standalone WorkflowEngine saves a definition without installing any runtime files.
+_build_kill_script = ContextVar("takflow_build_kill_script", default=False)
 
 
 def orvix_job(engine: WorkflowEngine, scheduler: str) -> dict[str, str]:
@@ -21,9 +24,10 @@ def orvix_job(engine: WorkflowEngine, scheduler: str) -> dict[str, str]:
     directives.
     """
     if engine.backend_type == "ecflow":
+        bundled = scheduler == "slurm" and _build_kill_script.get()
         return {
             "ECF_JOB_CMD": 'orvix submit --scheduler "%ORVIX_SCHEDULER%" "%ECF_JOB%"',
-            "ECF_KILL_CMD": RECONCILED_KILL_CMD if scheduler == "slurm" else 'orvix kill "%ECF_JOB%.info.yaml"',
+            "ECF_KILL_CMD": RECONCILED_KILL_CMD if bundled else 'orvix kill "%ECF_JOB%.info.yaml"',
             "ORVIX_SCHEDULER": scheduler,
         }
     # takler

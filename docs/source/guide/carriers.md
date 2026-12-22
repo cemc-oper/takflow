@@ -50,4 +50,5 @@ family 或 task 上，字段与回退规则见[作业资源描述](jobspec.md)�
 标准构建根据任务最终继承的命令，将 `utils/orvix_ecflow_kill.sh` 写入输出目录。
 ecFlow 通过 Bash 读取 Orvix TSV。确认原提交在排队期间被取消且仍为同一次 submitted 时才强制设为 aborted。
 切换为 Local 时用 `set_runtime` 同时切换调度器和命令。自定义 `ECF_KILL_CMD` 仍可覆盖继承值。
-自行保存定义、跳过标准构建时，需自行发布该脚本并设置 `OUTPUT_REPO_BASE`，或提供自定义取消命令。
+仅通过底层 `WorkflowEngine` 保存定义时，TakFlow 不发布运行文件，默认沿用直接取消命令。
+此时若显式调用 `set_reconciled_kill`，需自行发布该脚本并设置 `OUTPUT_REPO_BASE`。
