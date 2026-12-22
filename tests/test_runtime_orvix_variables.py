@@ -5,7 +5,7 @@ import pytest
 from takflow.config import SlurmWorkload
 from takflow.flow import WorkflowEngine
 from takflow.flow.backends.ecflow.backend import EcflowBackend
-from takflow.jobs.submission import set_runtime
+from takflow.jobs.submission import RECONCILED_KILL_CMD, set_runtime
 from takflow.jobs.submission.variables import (
     ecflow_resource_variables,
     set_resource_variables,
@@ -58,6 +58,9 @@ def test_ecflow_resource_defaults_and_task_overrides(
     else:
         assert f"edit QUEUE '{expected_queue}'" in task_definition
     assert f"edit ORVIX_SCHEDULER '{scheduler}'" in defaults
+    cancel = RECONCILED_KILL_CMD if scheduler == "slurm" else 'orvix kill "%ECF_JOB%.info.yaml"'
+    assert f"edit ECF_KILL_CMD '{cancel}'" in defaults
+    assert "edit ECF_KILL_CMD " not in task_definition
     assert "edit ORVIX_SCHEDULER " not in task_definition
     assert "edit ECF_JOB_CMD " not in task_definition
     assert "edit WALLTIME '01:00:00'" in task_definition
@@ -116,6 +119,27 @@ def test_carrier_scope_and_explicit_local_declarations(tmp_path, carrier):
     for key in ("ECF_JOB_CMD", "ECF_KILL_CMD", "WCKEY", "ORVIX_SCHEDULER"):
         assert f"edit {key} " not in children
 
+
+
+def test_local_tasks_switch_back_to_direct_orvix_kill_under_parallel_family(tmp_path):
+    from takflow.config import ShellWorkload
+
+    engine = WorkflowEngine(EcflowBackend())
+    suite = engine.Suite("s")
+    workload = SlurmWorkload(project="test")
+    set_runtime(suite, workload, engine)
+    family = suite.add_family("model")
+    set_runtime(family, workload, engine, TaskResource(job_type="parallel"))
+    set_runtime(family.add_task("prepare"), ShellWorkload(submit_carrier="orvix"), engine)
+    family.add_task("forecast")
+    path = tmp_path / "s.def"
+    engine.save_suite(suite, path)
+    parents, tasks = path.read_text().split("task prepare\n")
+    local, parallel = tasks.split("task forecast\n")
+    assert parents.count(RECONCILED_KILL_CMD) == 1
+    assert "edit ORVIX_SCHEDULER 'local'" in local
+    assert """edit ECF_KILL_CMD 'orvix kill "%ECF_JOB%.info.yaml"'""" in local
+    assert "edit ECF_KILL_CMD" not in parallel
 
 
 @pytest.mark.parametrize("backend,scheduler,carrier,enabled", [

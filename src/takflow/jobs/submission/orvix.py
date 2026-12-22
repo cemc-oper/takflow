@@ -6,6 +6,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from takflow.flow import WorkflowEngine
 
+# OUTPUT_REPO_BASE is already a shell literal in the generated definition.
+RECONCILED_KILL_CMD = (
+    'bash %OUTPUT_REPO_BASE%/utils/orvix_ecflow_kill.sh --info "%ECF_JOB%.info.yaml" '
+    '--host "%ECF_HOST%" --port "%ECF_PORT%" --task "%ECF_NAME%" '
+    '--try-no "%ECF_TRYNO%" >> "%ECF_JOB%.kill" 2>&1'
+)
+
 
 def orvix_job(engine: WorkflowEngine, scheduler: str) -> dict[str, str]:
     """Return the ``orvix`` carrier submission/kill commands.
@@ -16,7 +23,7 @@ def orvix_job(engine: WorkflowEngine, scheduler: str) -> dict[str, str]:
     if engine.backend_type == "ecflow":
         return {
             "ECF_JOB_CMD": 'orvix submit --scheduler "%ORVIX_SCHEDULER%" "%ECF_JOB%"',
-            "ECF_KILL_CMD": 'orvix kill "%ECF_JOB%.info.yaml"',
+            "ECF_KILL_CMD": RECONCILED_KILL_CMD if scheduler == "slurm" else 'orvix kill "%ECF_JOB%.info.yaml"',
             "ORVIX_SCHEDULER": scheduler,
         }
     # takler

@@ -87,9 +87,9 @@ def statuses(result):
 
 
 def enable_kill(context):
-    from takflow.jobs.submission import set_reconciled_kill
+    from takflow.jobs.submission import set_runtime
 
-    set_reconciled_kill(context.suite, context.config.workload)
+    set_runtime(context.suite, context.config.workload, context.suite.engine)
 
 
 def test_kill_runs_from_build_output_without_takflow(tmp_path, resources):

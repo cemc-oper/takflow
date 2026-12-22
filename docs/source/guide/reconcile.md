@@ -2,7 +2,7 @@
 
 ## UI Kill
 
-对[显式启用的任务或 family](carriers.md)，ecFlow 服务进程从生成目录运行
+对[通过 Orvix 提交到 Slurm 的串行与并行作业](carriers.md)，ecFlow 服务进程默认从生成目录运行
 `utils/orvix_ecflow_kill.sh`，提交仍使用原有的 `orvix submit`。
 更新后请重新构建并加载定义。保留原提交用户的私有运行目录和对应的
 `%ECF_JOB%.info.yaml`，使用标准的 `/suite/.../task.jobN.info.yaml` 路径。

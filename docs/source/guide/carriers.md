@@ -30,8 +30,8 @@ ecFlow 的两种载体使用相同的 `TaskResource` 输入。takler 的调度�
 ## 提交与取消命令
 
 - **ORVIX** 从节点继承 `ORVIX_SCHEDULER`。ecFlow 提交命令为
-  `orvix submit --scheduler "%ORVIX_SCHEDULER%" "%ECF_JOB%"`，默认取消命令为
-  `orvix kill "%ECF_JOB%.info.yaml"`。takler 在每次 attempt 展开 `TAKLER_JOB`、
+  `orvix submit --scheduler "%ORVIX_SCHEDULER%" "%ECF_JOB%"`。Slurm 使用下述排队取消脚本。
+  Local 和 Donau 直接使用 `orvix kill "%ECF_JOB%.info.yaml"`。takler 在每次 attempt 展开 `TAKLER_JOB`、
   继承的 scheduler 和该 job 对应的 `.info.yaml`。当前 takler 提供取消命令变量，
   引擎发起作业取消仍待上游入口。
 - **ecFlow 历史 Slurm 载体**通过 `slsubmit6` 提交，使用 `slcancel4` 和本次作业的 `ECF_RID` 取消。
@@ -43,18 +43,11 @@ ecFlow 的两种载体使用相同的 `TaskResource` 输入。takler 的调度�
 下级任务可继承提交和取消命令。队列、时限、内存、并行规模及 requeue 可以声明在 suite、
 family 或 task 上，字段与回退规则见[作业资源描述](jobspec.md)。
 
-## 对串行任务启用排队取消补报
+## 串行和并行任务的排队取消
 
-使用公共 head、tail 和 Orvix 的 Linux 串行 Slurm 作业可以在任务或同类 family 上显式启用。
-在加载生成定义前，先按[部署说明](reconcile.md)检查 ecFlow 服务进程的执行环境。
-
-```python
-from takflow.jobs.submission import set_reconciled_kill
-
-set_reconciled_kill(cleanup_family, config.workload)
-```
-
-此调用仅在 ecFlow + Orvix + Slurm 下覆盖该节点的 `ECF_KILL_CMD`。
+`set_runtime` 在 ecFlow + Orvix + Slurm 下默认配置 `ECF_KILL_CMD`，与节点数和脚本类型无关。
+在加载新定义前，先按[部署说明](reconcile.md)检查 ecFlow 服务进程的执行环境。
 标准构建根据任务最终继承的命令，将 `utils/orvix_ecflow_kill.sh` 写入输出目录。
 ecFlow 通过 Bash 读取 Orvix TSV。确认原提交在排队期间被取消且仍为同一次 submitted 时才强制设为 aborted。
-此设置不改变提交命令、资源变量或兄弟节点。其他组合继续继承原命令。
+切换为 Local 时用 `set_runtime` 同时切换调度器和命令。自定义 `ECF_KILL_CMD` 仍可覆盖继承值。
+自行保存定义、跳过标准构建时，需自行发布该脚本并设置 `OUTPUT_REPO_BASE`，或提供自定义取消命令。

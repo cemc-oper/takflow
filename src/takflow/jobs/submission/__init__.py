@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from . import direct, orvix, slsubmit6, variables
+from .orvix import RECONCILED_KILL_CMD
 
 if TYPE_CHECKING:
     from takflow.config import WorkloadType
@@ -47,16 +48,8 @@ def set_runtime(
     variables.configure_slurm_node(node, workload_config, task_resource, commands)
 
 
-# OUTPUT_REPO_BASE is already a shell literal in the generated definition.
-RECONCILED_KILL_CMD = (
-    'bash %OUTPUT_REPO_BASE%/utils/orvix_ecflow_kill.sh --info "%ECF_JOB%.info.yaml" '
-    '--host "%ECF_HOST%" --port "%ECF_PORT%" --task "%ECF_NAME%" '
-    '--try-no "%ECF_TRYNO%" >> "%ECF_JOB%.kill" 2>&1'
-)
-
-
 def set_reconciled_kill(node: Node, workload_config: WorkloadType) -> None:
-    """Let a serial ecFlow task or family mark never-started Orvix/Slurm jobs aborted."""
+    """Compatibility helper for workflows that opted in before set_runtime did this."""
     if (
         node.engine.backend_type == "ecflow"
         and workload_config.workload_type == "slurm"
