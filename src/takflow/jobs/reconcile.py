@@ -91,6 +91,14 @@ def identity(text):
     return dict(fields)
 
 
+def remaining(deadline, limit):
+    if deadline is None:
+        return limit
+    seconds = deadline - time.monotonic()
+    check(seconds > 0, "verification-timeout", "wait")
+    return min(limit, seconds)
+
+
 def command(*args, **options):
     env = os.environ.copy()
     for name in (
@@ -114,8 +122,9 @@ def command(*args, **options):
     env.update(LC_ALL="C", TZ="UTC", ECF_TIMEOUT="5", ECF_ZOMBIE_TIMEOUT="5")
     env.update(options.get("child", {}))
     try:
+        timeout = remaining(options.get("deadline"), options.get("timeout", 12))
         result = subprocess.run(
-            args, check=True, timeout=12, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            args, check=True, timeout=timeout, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         )
     except (subprocess.SubprocessError, OSError):
         if "child" in options:
@@ -143,7 +152,7 @@ def never_started(job, steps):
     )
 
 
-def verify_restarts(args, history):
+def verify_restarts(args, history, deadline=None):
     """Distinguish a completed requeue chain from an unrelated recycled ID."""
     for index, (next_job, _) in enumerate(history[1:]):
         previous, steps = history[index]
@@ -157,7 +166,7 @@ def verify_restarts(args, history):
         )
     # Fail closed after the controller forgets the job. Accounting alone does
     # not give us the Slurm restart count or the original batch command.
-    record = command("scontrol", "show", "job", args.job_id, "-o")
+    record = command("scontrol", "show", "job", args.job_id, "-o", deadline=deadline)
     attributes = dict(item.split("=", 1) for item in record.split() if "=" in item)
     final = history[-1][0]
     check(
@@ -172,7 +181,7 @@ def verify_restarts(args, history):
     )
 
 
-def accounting(text, args, info, name, state):
+def accounting(text, args, info, name, state, deadline=None):
     history = []
     for line in text.splitlines():
         fields = line.split("|")
@@ -207,7 +216,7 @@ def accounting(text, args, info, name, state):
     check(last["State"] != "REQUEUED", "still-requeued", "wait")
     check(last["State"] in ABNORMAL, "normal-slurm-exit")
     if len(history) > 1 or last["State"] == "PREEMPTED":
-        verify_restarts(args, history)
+        verify_restarts(args, history, deadline)
     if state == "submitted":
         check(len(history) == 1 and never_started(*history[0]), "cannot-prove-unstarted")
     else:
@@ -227,6 +236,8 @@ def accounting(text, args, info, name, state):
 
 
 class Attempt:
+    deadline = None
+
     def __init__(self, args):
         self.args = args
         self.job = args.job
@@ -240,15 +251,21 @@ class Attempt:
             "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
 
+    def request(self, *args, **options):
+        return command(*args, deadline=self.deadline, **options)
+
     def query(self, variable=None):
         if variable:
-            return command(*self.client, "--query", "variable", self.args.task + ":" + variable)
-        return command(*self.client, "--query", "state", self.args.task)
+            return self.request(*self.client, "--query", "variable", self.args.task + ":" + variable)
+        return self.request(*self.client, "--query", "state", self.args.task)
+
+    def read_info(self):
+        with original(Path(str(self.job) + ".info.yaml")) as record:
+            return yaml.load(record, Loader=yaml.BaseLoader)
 
     def snapshot(self):
         args = self.args
-        with original(Path(str(self.job) + ".info.yaml")) as record:
-            info = yaml.load(record, Loader=yaml.BaseLoader)
+        info = self.read_info()
         generated = Path(str(self.job) + ".submit")
         check(
             info["scheduler"] == "slurm"
@@ -293,49 +310,59 @@ class Attempt:
         )
         return state
 
-    def scheduler(self, info, name, state):
-        config = command("scontrol", "show", "config")
+    def check_cluster(self):
+        config = self.request("scontrol", "show", "config")
         clusters = re.findall(r"^ClusterName\s*=\s*(\S+)", config, re.MULTILINE)
         check(clusters == [self.args.cluster], "wrong-cluster")
-        rows = command("sacct", "-D", "-n", "-P", "-j", self.args.job_id, "-o", FIELDS)
-        queue = command("squeue", "-h", "-u", self.owner, "-o", "%i")
-        check(self.args.job_id not in queue.split(), "still-queued", "wait")
-        result = accounting(rows, self.args, info, name, state)
+
+    def queued(self):
+        queue = self.request("squeue", "-h", "-u", self.owner, "-o", "%i")
+        return self.args.job_id in queue.split()
+
+    def scheduler(self, info, name, state):
+        self.check_cluster()
+        rows = self.request("sacct", "-D", "-n", "-P", "-j", self.args.job_id, "-o", FIELDS)
+        check(not self.queued(), "still-queued", "wait")
+        result = accounting(rows, self.args, info, name, state, self.deadline)
         self.audit["slurm"] = result
         return rows
 
     def evaluate(self):
         with original(self.job, lock=self.args.apply) as guard:
-            values, info, name = self.snapshot()
-            state = self.live_identity(values)
-            rows = self.scheduler(info, name, state)
-            # No callback on a moving accounting record or changed job, even if the ID was reused.
-            time.sleep(2)
-            check(self.scheduler(info, name, state) == rows, "accounting-changed", "wait")
-            check(self.snapshot() == (values, info, name), "attempt-files-changed")
-            check(os.path.samestat(os.fstat(guard.fileno()), self.job.stat()), "file-replaced")
-            check(self.live_identity(values) == state, "state-changed")
-            # Compare in memory only. Use the original file's credential for the child command.
-            check(self.query("ECF_PASS") == values["ECF_PASS"], "obsolete-credential")
-            if not self.args.apply:
-                return "eligible", "abnormal-terminal"
-            child = dict(values, ECF_RID=self.args.job_id if state == "active" else "")
-            command("ecflow_client", "--abort=slurm-" + self.audit["slurm"], child=child)
-            # A server may acknowledge a stale child without changing the task.
-            # A new attempt, on the other hand, may already have been scheduled.
-            try:
-                after = self.query()
-                number = self.query("ECF_TRYNO") if after != "aborted" else ""
-                advanced = (
-                    after in ("queued", "submitted", "active", "complete")
-                    and number.isdecimal()
-                    and int(number) > int(values["ECF_TRYNO"])
-                )
-            except Decision:
-                raise Decision("failed", "callback-unconfirmed") from None
-            check(after == "aborted" or advanced, "callback-unconfirmed", "failed")
-            self.audit["after"] = "new-attempt" if advanced else "aborted"
-            return "applied", "child-abort"
+            return self.reconcile(guard, self.snapshot())
+
+    def reconcile(self, guard, snapshot):
+        """Check and optionally abort the attempt captured under the original file lock."""
+        values, info, name = snapshot
+        state = self.live_identity(values)
+        rows = self.scheduler(info, name, state)
+        # No callback on a moving accounting record or changed job, even if the ID was reused.
+        time.sleep(remaining(self.deadline, 2))
+        check(self.scheduler(info, name, state) == rows, "accounting-changed", "wait")
+        check(self.snapshot() == (values, info, name), "attempt-files-changed")
+        check(os.path.samestat(os.fstat(guard.fileno()), self.job.stat()), "file-replaced")
+        check(self.live_identity(values) == state, "state-changed")
+        # Compare in memory only. Use the original file's credential for the child command.
+        check(self.query("ECF_PASS") == values["ECF_PASS"], "obsolete-credential")
+        if not self.args.apply:
+            return "eligible", "abnormal-terminal"
+        child = dict(values, ECF_RID=self.args.job_id if state == "active" else "")
+        self.request("ecflow_client", "--abort=slurm-" + self.audit["slurm"], child=child)
+        # A server may acknowledge a stale child without changing the task.
+        # A new attempt, on the other hand, may already have been scheduled.
+        try:
+            after = self.query()
+            number = self.query("ECF_TRYNO") if after != "aborted" else ""
+            advanced = (
+                after in ("queued", "submitted", "active", "complete")
+                and number.isdecimal()
+                and int(number) > int(values["ECF_TRYNO"])
+            )
+        except Decision:
+            raise Decision("failed", "callback-unconfirmed") from None
+        check(after == "aborted" or advanced, "callback-unconfirmed", "failed")
+        self.audit["after"] = "new-attempt" if advanced else "aborted"
+        return "applied", "child-abort"
 
     def run(self):
         try:
@@ -357,23 +384,36 @@ class Attempt:
         return dict(self.audit, decision=decision, reason=reason)
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def target_parser(description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--job", type=Path, required=True, help="Absolute path to the original ECF_JOB")
-    for name in ("cluster", "host", "port", "task", "job-id"):
+    for name in ("host", "port", "task"):
+        parser.add_argument("--" + name, required=True)
+    return parser
+
+
+def valid_target(args):
+    return (
+        re.fullmatch(r"[1-9]\d{0,4}", args.port)
+        and 0 < int(args.port) <= 65535
+        and re.fullmatch(r"[A-Za-z0-9_.-]+", args.host)
+        and re.fullmatch(r"(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+", args.task)
+    )
+
+
+def valid_job(cluster, job_id):
+    return re.fullmatch(r"[1-9]\d*", job_id) and re.fullmatch(r"[A-Za-z0-9_.-]+", cluster)
+
+
+def main(argv=None):
+    parser = target_parser(__doc__)
+    for name in ("cluster", "job-id"):
         parser.add_argument("--" + name, required=True)
     parser.add_argument(
         "--apply", action="store_true", help="Send an authenticated abort if still eligible"
     )
     args = parser.parse_args(argv)
-    if not (
-        re.fullmatch(r"[1-9]\d*", args.job_id)
-        and re.fullmatch(r"[1-9]\d{0,4}", args.port)
-        and 0 < int(args.port) <= 65535
-        and re.fullmatch(r"[A-Za-z0-9_.-]+", args.host)
-        and re.fullmatch(r"[A-Za-z0-9_.-]+", args.cluster)
-        and re.fullmatch(r"(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+", args.task)
-    ):
+    if not valid_target(args) or not valid_job(args.cluster, args.job_id):
         parser.error("Invalid Slurm or ecFlow identity")
     audit = Attempt(args).run()
     print(json.dumps(audit, sort_keys=True))

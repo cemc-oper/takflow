@@ -25,6 +25,7 @@ dependencies = [
 
 [project.scripts]
 takflow = "takflow.cli:main"
+takflow-ecflow-kill = "takflow.jobs.ecflow_kill:main"
 takflow-reconcile = "takflow.jobs.reconcile:main"
 
 [project.optional-dependencies]
