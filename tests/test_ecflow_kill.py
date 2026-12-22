@@ -119,6 +119,8 @@ def test_already_started_never_queries_ecflow(invoke, state, terminal):
     dict(CANCELLED, scheduler="donau"), dict(CANCELLED, job_id=""), "bad tsv", dict(CANCELLED, started="FALSE"),
     dict(CANCELLED, started="false\textra"), dict(CANCELLED, terminal="1"),
     {key: value for key, value in CANCELLED.items() if key != "started"},
+    "\t" + tsv(CANCELLED), tsv(CANCELLED) + "\t",
+    tsv(CANCELLED).replace("\tslurm", "\t\tslurm"),
     tsv(CANCELLED) + "\n" + tsv(CANCELLED),
 ])
 def test_no_ecflow_on_untrusted_or_unrelated_result(invoke, result):

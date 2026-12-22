@@ -57,7 +57,9 @@ while (( SECONDS < deadline )); do
     (( remaining > 0 )) || break
     if row=$(timeout -k 1 "$remaining" orvix status --format tsv "$info"); then
         IFS=$'\t' read -r current scheduler state terminal started <<< "$row"
-        [[ $row != *$'\n'* && $row != *$'\t\t'* && $current =~ ^[0-9]+$ &&
+        # read collapses empty tab-separated fields, including leading and trailing ones.
+        printf -v parsed '%s\t%s\t%s\t%s\t%s' "$current" "$scheduler" "$state" "$terminal" "$started"
+        [[ $row == "$parsed" && $current =~ ^[0-9]+$ &&
            $scheduler == slurm && $state =~ ^[A-Z]+$ && $terminal =~ ^(true|false)$ &&
            $started =~ ^(true|false|null)$ ]] || finish 3 review invalid-status
         [[ -z $job_id || $job_id == "$current" ]] || finish 3 review job-changed
