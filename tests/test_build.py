@@ -127,6 +127,7 @@ def test_unused_kill_command_does_not_add_runtime_files(tmp_path, resources):
 @pytest.mark.parametrize("kind", [
     "serial", "parallel", "local", "donau", "slsubmit6", "custom_head", "custom_tail",
     "other_include", "commented_head", "explicit_off", "no_header", "no_call", "manual_requeue",
+    "trimmed_tail",
 ])
 def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
     output = tmp_path / "workflow"
@@ -154,18 +155,24 @@ def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
         head = "# " + head
     if kind == "manual_requeue":
         head = "%include <common/slurm_requeue.h>\n" + head
-    put(resources, "jobs/on/task.sh.j2", f"{header}\n{head}\n{call}\n{call}\n%include <common/tail.h>\n")
+    tail = "%include <common/tail.h>\n"
+    if kind == "trimmed_tail":
+        # TYM trims the template whitespace between the invocation and the public tail.
+        tail = "{%- if config.workflow_mode == 'ecflow' %}\n" + tail + "{%- endif %}"
+    put(resources, "jobs/on/task.sh.j2", f"{header}\n{head}\n{call}\n{call}\n{tail}")
     # These bytes live inside the protected business script, never in the job wrapper.
     put(resources, "scripts/on/task.sh", "#!/bin/bash\n%include <common/head.h>\nexit 7\n")
     with application(resources, use_public_resources=True).prepare(data(output, workload=workload)) as ctx:
         build(ctx)
     text = (output / "jobs/on/task.ecf").read_text()
-    enabled = kind in ("serial", "parallel", "manual_requeue")
+    enabled = kind in ("serial", "parallel", "manual_requeue", "trimmed_tail")
     assert "\0" not in text
     assert text.count("slurm_mpi.h") == int(kind == "parallel")
     assert text.count("slurm_requeue.h") == int(enabled)
     assert text.count("%include <common/invoke-%ORVIX_SCHEDULER:slurm%.h>") == 2 * enabled
     assert text.count("%include <common/wait-%ORVIX_SCHEDULER:slurm%.h>") == 2 * enabled
+    if kind == "trimmed_tail":
+        assert "wait-%ORVIX_SCHEDULER:slurm%.h>\n%include <common/tail.h>" in text
     assert text.count("exit 7\n") == (0 if kind == "no_call" else 2)
 
 

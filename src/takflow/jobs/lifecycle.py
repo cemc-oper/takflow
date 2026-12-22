@@ -39,7 +39,9 @@ class SlurmLifecycle:
         # Keep inline scripts opaque. Never interpret their contents as a job header,
         # an ecFlow include or a second invocation when deciding how to run them.
         self.calls.append(command)
-        return f"\0takflow:call:{len(self.calls) - 1}\0"
+        # Preserve the invocation's final newline even when a following Jinja
+        # tag strips the template whitespace before a public include.
+        return f"\0takflow:call:{len(self.calls) - 1}\0\n"
 
     def render(self, text: str) -> str:
         if not self.calls:
@@ -68,11 +70,11 @@ class SlurmLifecycle:
         def expand(match: re.Match[str]) -> str:
             command = self.calls[int(match[1])]
             if not managed:
-                return f"(\n:\n{command}\n)\n"
+                return f"(\n:\n{command}\n)"
             return (
                 "%include <common/invoke-%ORVIX_SCHEDULER:slurm%.h>\n"
                 f"{command}\n"
-                "%include <common/wait-%ORVIX_SCHEDULER:slurm%.h>\n"
+                "%include <common/wait-%ORVIX_SCHEDULER:slurm%.h>"
             )
 
         return _CALL.sub(expand, text)
