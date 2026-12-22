@@ -7,6 +7,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from jinja2 import pass_context
+from jinja2.runtime import Context
+
 from takflow.checks import GenerationCheckReport, check_input_file, check_relative_path
 from takflow.jobs.provenance import source_block
 
@@ -73,15 +76,16 @@ def _script_template_helpers(
     def include_raw(script_path: str) -> str:
         return embed_script(script_path, "include")
 
-    def invoke_script(script_path: str, *args: str, process_group: bool = False) -> str:
+    @pass_context
+    def invoke_script(context: Context, script_path: str, *args: str, process_group: bool | None = None) -> str:
         """Invoke a business script; arguments are literal strings, not shell code.
 
         Callbacks belong to the parent job. Keep exits, shell options,
         variables and directory changes inside the business invocation. Do not
         put this command in an if/AND/OR list: that can disable errexit inside.
-        Configuration fragments should use include_raw instead. On Linux ecFlow
-        jobs with the public lifecycle, process_group opts a serial invocation
-        into interruptible waiting and bounded shutdown of its descendants.
+        Configuration fragments should use include_raw instead. Managed Slurm
+        invocations use interruptible waiting and bounded shutdown by default.
+        An explicit process_group still selects the legacy per-call behaviour.
         """
         arguments = " ".join(shlex.quote(arg) for arg in args)
         workflow = config.workflow_mode
@@ -122,6 +126,8 @@ def _script_template_helpers(
                     "esac\n"
                     + invocation
                 )
+            if process_group is None and (lifecycle := context.get("_slurm_lifecycle")):
+                return lifecycle.invocation(invocation)
             if process_group and workflow == "ecflow":
                 # Monitor mode assigns $! its own PGID. Only enable it for the fork.
                 return (

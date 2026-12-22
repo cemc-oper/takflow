@@ -1,7 +1,7 @@
 # =============================================================================
 # BEGIN include takflow:ecflow/include/common/slurm_requeue.h
 # =============================================================================
-# Include immediately before head.h for a serial Orvix/Slurm job using process_group.
+# Include before head.h for a managed Orvix/Slurm job.
 ecf_slurm_owner=$$
 ecf_slurm_job="%ECF_JOB%"
 

@@ -47,13 +47,21 @@ init、complete 和 abort：业务返回 0 后继续执行下一步，业务返�
 
 #### 串行作业的信号处理
 
-默认在前台执行业务。对于 Linux 上使用公共 head、tail 的串行 ecFlow 作业，可以显式启用独立进程组。
+在 Linux 上通过 Orvix 提交到 Slurm 的串行 ecFlow 作业，使用公共资源头、公共 head 和 tail
+及 `invoke_script()` 时，TakFlow 默认启用独立进程组。无需在每个应用中重复声明。
 
 ```jinja
-{{ invoke_script("scripts/cleanup.sh", process_group=true) }}
+{{ render_orvix_resource_block(job_type="serial", time="05:00", requeue=false) }}
+%include <common/head.h>
+{{ invoke_script("scripts/prepare.sh") }}
+%include <common/tail.h>
 ```
 
-将公共 `ecflow/include` 目录加入 `ECF_INCLUDE`，使 `common/process_group.h` 可见。
+将完整的公共 `ecflow/include` 目录加入 `ECF_INCLUDE`。ecFlow 根据任务实际继承的
+`ORVIX_SCHEDULER` 展开 `common/invoke-*.h` 和 `common/wait-*.h`。
+Local 和 Donau 仍在前台调用业务。单独维护头尾、动态选择头尾、仅使用原生 include
+或未调用脚本的模板由应用负责生命周期。显式 `process_group=false` 可关闭该次调用的管理，
+旧模板的 `process_group=true` 保留原有的逐次启用行为。
 该选项需要 Bash 或 ksh93、Linux procfs、支持小数秒的 `sleep` 和 GNU `timeout`。
 父 Shell 仍等待业务结果。收到终止信号后，它只向本次创建的进程组转发 TERM。
 约 4 秒后仍有进程存活时发送 KILL，再观察约 2 秒。确认业务组退出并回收子进程后，
@@ -65,15 +73,8 @@ init、complete 和 abort：业务返回 0 后继续执行下一步，业务返�
 
 #### Slurm 重排
 
-通过 Orvix 提交的串行 Slurm 作业还可以在公共 head 前启用重排检查。计算节点必须能运行
+自动管理的 Slurm 作业在公共 head 前加载 `common/slurm_requeue.h`。计算节点必须能运行
 `scontrol show job` 并查询当前任务的 ecFlow 变量。
-
-```jinja
-%include <common/slurm_requeue.h>
-%include <common/head.h>
-{{ invoke_script("scripts/cleanup.sh", process_group=true) }}
-%include <common/tail.h>
-```
 
 Orvix 的 `requeue=false` 产生 `--no-requeue`。`true` 保留集群默认行为。
 收到 TERM 时先清理业务，再查询本作业实际生效的 `Requeue`。

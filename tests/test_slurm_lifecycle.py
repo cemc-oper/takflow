@@ -1,4 +1,4 @@
-"""Verify the opt-in Slurm startup and termination rules without a scheduler."""
+"""Verify the Slurm startup and termination rules without a scheduler."""
 
 import os
 import shutil

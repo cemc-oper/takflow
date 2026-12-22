@@ -259,7 +259,7 @@ def test_shell_business_job(tmp_path, mode):
     check_business_job(tmp_path, runner, mode)
 
 
-def test_process_group_is_explicit_and_ecflow_only(tmp_path):
+def test_process_group_remains_explicit_outside_public_slurm_jobs(tmp_path):
     for workflow in ("ecflow", "shell"):
         for mode in ("inline", "external"):
             template = "{{ invoke_script('scripts/business.sh', process_group=true) }}"

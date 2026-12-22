@@ -124,6 +124,50 @@ def test_unused_kill_command_does_not_add_runtime_files(tmp_path, resources):
     assert not (output / "utils/orvix_ecflow_kill.sh").exists()
 
 
+@pytest.mark.parametrize("kind", [
+    "serial", "parallel", "local", "donau", "slsubmit6", "custom_head", "custom_tail",
+    "other_include", "commented_head", "explicit_off", "no_header", "no_call", "manual_requeue",
+])
+def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
+    output = tmp_path / "workflow"
+    workload = {"workload_type": "slurm", "project": "test"}
+    if kind == "donau":
+        workload["scheduler"] = "donau"
+    if kind == "slsubmit6":
+        workload["submit_carrier"] = "slsubmit6"
+    if kind.startswith("custom_"):
+        put(resources, f"ecflow/include/common/{kind[7:]}.h", "# custom lifecycle\n")
+    header = '{{ render_orvix_resource_block(job_type="serial") }}'
+    if kind == "parallel":
+        header = header.replace("serial", "parallel")
+    if kind == "local":
+        header = '{{ render_orvix_resource_block(scheduler="local") }}'
+    if kind == "no_header":
+        header = ""
+    call = '{{ invoke_script("scripts/on/task.sh") }}'
+    if kind == "explicit_off":
+        call = call.replace('")', '", process_group=false)')
+    if kind == "no_call":
+        call = ":"
+    head = "%include <common/head.h>" if kind != "other_include" else "%include <custom/head.h>"
+    if kind == "commented_head":
+        head = "# " + head
+    if kind == "manual_requeue":
+        head = "%include <common/slurm_requeue.h>\n" + head
+    put(resources, "jobs/on/task.sh.j2", f"{header}\n{head}\n{call}\n{call}\n%include <common/tail.h>\n")
+    # These bytes live inside the protected business script, never in the job wrapper.
+    put(resources, "scripts/on/task.sh", "#!/bin/bash\n%include <common/head.h>\nexit 7\n")
+    with application(resources, use_public_resources=True).prepare(data(output, workload=workload)) as ctx:
+        build(ctx)
+    text = (output / "jobs/on/task.ecf").read_text()
+    enabled = kind in ("serial", "manual_requeue")
+    assert "\0" not in text
+    assert text.count("slurm_requeue.h") == int(enabled)
+    assert text.count("%include <common/invoke-%ORVIX_SCHEDULER:slurm%.h>") == 2 * enabled
+    assert text.count("%include <common/wait-%ORVIX_SCHEDULER:slurm%.h>") == 2 * enabled
+    assert text.count("exit 7\n") == (0 if kind == "no_call" else 2)
+
+
 def test_kill_cannot_overwrite_an_application_resource(tmp_path, resources):
     output = tmp_path / "output"
     put(resources, "utils/orvix_ecflow_kill.sh", "application-owned")

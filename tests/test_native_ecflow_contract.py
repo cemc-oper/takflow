@@ -761,6 +761,7 @@ def test_native_serial_group_wait(tmp_path, shell, mode):
         pytest.skip(f"{shell} is not available")
     source, output = tmp_path / "source", tmp_path / "workflow"
     put(source, "config/config.sh.j2", "# domain config\n")
+    put(source, "scripts/on/once.sh", "#!/bin/sh\ncd /\nexit 0\n")
     put(source, "scripts/on/work.sh", """#!/bin/sh
 set -eu
 case "$MODE" in
@@ -775,11 +776,13 @@ case "$MODE" in
 esac
 """)
     put(source, "jobs/on/run.sh.j2", """#!/usr/bin/env bash
+{{ render_orvix_resource_block(job_type="serial", time="02:00", requeue=false) }}
 %include <common/head.h>
 %include <config.h>
 if [ "$MONITOR" = on ]; then set -m; fi
 before=$-
-{{ invoke_script("scripts/on/work.sh", "literal $1", process_group=true) }}
+{{ invoke_script("scripts/on/once.sh") }}
+{{ invoke_script("scripts/on/work.sh", "literal $1") }}
 [ "$before" = "$-" ]
 %include <common/tail.h>
 """)
@@ -788,17 +791,21 @@ before=$-
         suite = engine.Suite(config.workflow_name)
         suite.add_variables({"ECF_FILES": str(output / "jobs/on"),
                              "ECF_INCLUDE": f"{output}/ecflow/include:{output}/config"})
+        set_runtime(suite, config.workload, engine)
         suite.add_task("run")
         return suite
 
     app = application(source, suite_builder=suite_builder, use_public_resources=True)
-    with app.prepare(data(output, invoke=mode, machine_name=None)) as context:
+    raw = data(output, invoke=mode, machine_name=None, workload={"workload_type": "slurm", "project": "test"})
+    with app.prepare(raw) as context:
         definition = build(context).workflow_output
     control = ecflow.JobCreationCtrl()
     control.set_dir_for_job_creation(str(tmp_path / "jobs"))
     ecflow.Defs(str(definition)).check_job_creation(control)
     assert not control.get_error_msg(), control.get_error_msg()
     job, = (tmp_path / "jobs").rglob("*.job0")
+    assert job.read_text().count("ecf_slurm_start()") == 1
+    assert job.read_text().count("ecf_prepare_group()") == 2
     client = put(tmp_path, "bin/ecflow_client", '#!/bin/sh\necho "${1%%=*}"\n', 0o755)
     env = {**os.environ, "PATH": f"{client.parent}:{os.environ['PATH']}"}
     for position, monitor, expected in (
@@ -808,8 +815,9 @@ before=$-
         # Inject TERM deterministically during the small window before $! is recorded.
         if position == "startup":
             register = 'ecf_register_group "$!"'
-            assert job.read_text().count(register) == 1
-            job.write_text(job.read_text().replace(register, 'kill -TERM "$$"\n' + register))
+            assert job.read_text().count(register) == 2
+            first, last = job.read_text().rsplit(register, 1)
+            job.write_text(first + 'kill -TERM "$$"\n' + register + last)
         log = tmp_path / f"{position}-{monitor}.log"
         with log.open("w") as stream, subprocess.Popen(
             [executable, job], env=dict(env, MODE=position, MONITOR=monitor),

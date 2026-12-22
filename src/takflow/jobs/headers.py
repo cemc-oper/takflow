@@ -205,7 +205,10 @@ def _workflow_resource_defaults(context, resources):
 
 @pass_context
 def _render_workflow_orvix_resource_block(context, **resources) -> str:
-    return render_orvix_resource_block(**_workflow_resource_defaults(context, resources))
+    values = _workflow_resource_defaults(context, resources)
+    if lifecycle := context.get("_slurm_lifecycle"):
+        lifecycle.resources.append((values["scheduler"], values.get("job_type", "serial")))
+    return render_orvix_resource_block(**values)
 
 
 @pass_context

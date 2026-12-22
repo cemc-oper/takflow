@@ -23,6 +23,7 @@ from takflow.checks import (
 )
 from takflow.checks.diagnostics import template_failure
 from takflow.jobs.headers import RESOURCE_TEMPLATE_HELPERS
+from takflow.jobs.lifecycle import SlurmLifecycle, public_slurm_lifecycle
 from takflow.jobs.provenance import (
     job_source,
     prepared_source,
@@ -263,6 +264,7 @@ def render_jobs_from_directory(
     if prepare_outputs is not None:
         prepare_outputs(files)
 
+    use_lifecycle = public_slurm_lifecycle(config, Path(output_repo_base))
     for env, relative_path, output_file_relative_path in planned:
         _render_single_job_file(
             relative_path=relative_path,
@@ -273,6 +275,7 @@ def render_jobs_from_directory(
             report=report,
             template_context=template_context,
             file_mode=file_mode,
+            use_lifecycle=use_lifecycle,
             source_layers=source_layers,
         )
 
@@ -311,6 +314,7 @@ def _render_single_job_file(
     relative_path: Path, output_repo_base: str, output_relative_path: Path,
     config: "BaseWorkflowConfig", env: Environment, report: GenerationCheckReport,
     *, template_context: Mapping | None = None, file_mode: int | None = None,
+    use_lifecycle: bool = False,
     source_layers: tuple[tuple[str, Path], ...] = (),
 ) -> None:
     base_name = output_relative_path.stem
@@ -340,10 +344,15 @@ def _render_single_job_file(
     ecflow = config.workflow_mode == "ecflow"
     if ecflow:
         data["mark_build_include"] = mark_build_include
+    lifecycle = SlurmLifecycle() if use_lifecycle else None
+    if lifecycle:
+        data["_slurm_lifecycle"] = lifecycle
 
     try:
         template = env.get_template(relative_path.as_posix())
         rendered_content = template.render(data)
+        if lifecycle:
+            rendered_content = lifecycle.render(rendered_content)
         source = resource_source(Path(template.filename), source_layers) if template.filename else None
         rendered_content = job_source(
             rendered_content, source or f"template:{relative_path.as_posix()}", config.workflow_mode,
