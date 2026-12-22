@@ -1,10 +1,18 @@
 # 核验并补报 ecFlow 作业终态
 
-适用于 Orvix 生成的 Linux 串行 Slurm 作业。排队取消、init 后直接 SIGKILL 或墙钟超时可能让 ecFlow 停在 `submitted` 或 `active`。可在[指定任务或 family](carriers.md)启用 UI Kill 自动核验，也可以由原提交用户对**一次已知的提交**运行独立的 `takflow-reconcile`。
+适用于 Orvix 生成的 Linux 串行 Slurm 作业。排队取消、init 后直接 SIGKILL 或墙钟超时可能让 ecFlow 停在 `submitted` 或 `active`。可在[指定任务或 family](carriers.md)启用 UI Kill 自动核验，也可以由原提交用户对**一次已知的提交**运行独立的核验脚本。
 
 ## UI Kill 自动核验
 
-启用前，在 **ecFlow 服务进程的环境**中确认 `takflow-ecflow-kill --help` 可用，并能运行 `orvix`、`ecflow_client`、`scontrol`、`squeue`、`sacct`。服务用户应为原提交用户。使用本用户独占的运行目录，保留原作业及其 `.info.yaml` 和 `.submit`。安装新版 TakFlow 即提供入口。若登录节点仅有 Python 3.6+ 和 PyYAML，可从同一版本的 `takflow/jobs` 将 `ecflow_kill.py` 以可执行文件名 `takflow-ecflow-kill` 与 `reconcile.py` 一同放入服务的私有 PATH 目录。
+**TakFlow 只用于构建。** 标准构建的 `workflow` 阶段为使用此命令的流程写入 `utils/ecflow/kill.py` 和 `utils/ecflow/reconcile.py`。完整构建会在 `generation_manifest.json` 中记录两个文件。部署时保留它们在输出目录中的相对位置，并让服务端能访问定义中 `OUTPUT_REPO_BASE` 指定的目录。已有定义需要重新生成并加载。
+
+ecFlow 服务用户应为原提交用户，使用本用户独占的运行目录，保留原作业及其 `.info.yaml` 和 `.submit`。服务环境需要 Linux、Python 3.6+、PyYAML、Orvix、ecFlow 和 Slurm 客户端。将 `OUTPUT_REPO_BASE` 设为构建输出目录后，可在服务环境中检查部署结果。
+
+```bash
+python3 -B "$OUTPUT_REPO_BASE/utils/ecflow/kill.py" --help
+python3 -B "$OUTPUT_REPO_BASE/utils/ecflow/reconcile.py" --help
+command -v orvix ecflow_client scontrol squeue sacct
+```
 
 1. 在 UI 执行一次 Kill。入口检查原作业、调度集群、任务身份及当前尝试。通过后只调用一次 `orvix kill`。取消失败时退出，不补报。同一原作业已被锁定时立即返回 `attempt-locked`，当前操作继续。
 2. trap 已经上报、任务已完成或已换尝试时停止。若任务仍匹配，按下述条件核验。仅在原作业已异常结束时才以原身份补报一次 abort。运行中的作业仍由作业自身清理。
@@ -14,7 +22,7 @@
 
 ## 独立核验
 
-提交时保留任务绝对路径、原始 `ECF_JOB` 绝对路径、Slurm 集群名和作业号、ecFlow 主机和端口。登录环境要能访问同一台 ecFlow 服务，并能执行 `scontrol`、`squeue`、`sacct` 和 `ecflow_client`。安装 TakFlow 后可直接使用入口。在只有 Python 3.6+ 和 PyYAML 的 Linux 登录节点，也可单独部署原包内的 `takflow/jobs/reconcile.py`，以 `python3 reconcile.py` 调用。
+提交时保留任务绝对路径、原始 `ECF_JOB` 绝对路径、Slurm 集群名和作业号、ecFlow 主机和端口。登录环境要能访问同一台 ecFlow 服务，并能执行 `scontrol`、`squeue`、`sacct` 和 `ecflow_client`。启用自动核验的流程随构建产物提供以下脚本。已安装 TakFlow 的维护环境也可使用等价命令 `takflow-reconcile`。
 
 以下命令在 Bash 中运行。将变量设为本次提交时保存的值。审计文件请放在本用户的私有目录中。
 
@@ -24,9 +32,9 @@ target=(--cluster "$CLUSTER" --job-id "$JOB_ID" --job "$ORIGINAL_JOB"
         --host "$SERVER_HOST" --port "$SERVER_PORT" --task "$TASK_PATH")
 
 # 默认只读，输出一行 JSON
-takflow-reconcile "${target[@]}"
+python3 -B "$OUTPUT_REPO_BASE/utils/ecflow/reconcile.py" "${target[@]}"
 # 确认目标和原因后执行。此命令会重新核验全部条件
-takflow-reconcile "${target[@]}" --apply >> "$PRIVATE_DIR/reconcile.jsonl"
+python3 -B "$OUTPUT_REPO_BASE/utils/ecflow/reconcile.py" "${target[@]}" --apply >> "$PRIVATE_DIR/reconcile.jsonl"
 ```
 
 独立命令只核验和补报，不取消作业。可由值班人员或已有的作业终态处理程序按次调用。不要把独立命令直接放在 `ECF_KILL_CMD`、作业自身或仍处于清理过程的 epilog 中。独立补报后，原任务剩余的 ecFlow 重试次数仍可能生效。

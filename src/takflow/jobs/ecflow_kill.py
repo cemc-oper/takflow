@@ -10,7 +10,7 @@ import time
 if __package__:
     from . import reconcile
 else:
-    import reconcile  # Standalone login-node deployment alongside reconcile.py.
+    import reconcile  # The build ships both scripts together under utils/ecflow.
 
 
 class Kill(reconcile.Attempt):

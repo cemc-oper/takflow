@@ -47,6 +47,14 @@ def set_runtime(
     variables.configure_slurm_node(node, workload_config, task_resource, commands)
 
 
+# OUTPUT_REPO_BASE is already a shell literal in the generated definition.
+RECONCILED_KILL_CMD = (
+    'python3 -B %OUTPUT_REPO_BASE%/utils/ecflow/kill.py --job "%ECF_JOB%" --task "%ECF_NAME%" '
+    '--try-no "%ECF_TRYNO%" --rid "%ECF_RID%" --host "%ECF_HOST%" '
+    '--port "%ECF_PORT%" >> "%ECF_JOB%.kill" 2>&1'
+)
+
+
 def set_reconciled_kill(node: Node, workload_config: WorkloadType) -> None:
     """Opt a serial ecFlow task or family into verified Orvix/Slurm cancellation."""
     if (
@@ -55,12 +63,7 @@ def set_reconciled_kill(node: Node, workload_config: WorkloadType) -> None:
         and workload_config.submit_carrier == "orvix"
         and workload_config.scheduler == "slurm"
     ):
-        node.add_variable(
-            "ECF_KILL_CMD",
-            'takflow-ecflow-kill --job "%ECF_JOB%" --task "%ECF_NAME%" '
-            '--try-no "%ECF_TRYNO%" --rid "%ECF_RID%" --host "%ECF_HOST%" '
-            '--port "%ECF_PORT%" >> "%ECF_JOB%.kill" 2>&1',
-        )
+        node.add_variable("ECF_KILL_CMD", RECONCILED_KILL_CMD)
 
 
 __all__ = ["set_reconciled_kill", "set_runtime"]

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import hashlib
+from importlib.resources import files
 import os
 from pathlib import Path, PurePosixPath
 import shlex
@@ -23,16 +24,17 @@ from takflow.checks import (
 )
 from takflow.checks.diagnostics import template_failure
 from takflow.config import ConfigValidationError
-from takflow.flow.backends.ecflow._job_paths import ecflow_task_templates
+from takflow.flow.backends.ecflow._job_paths import ecflow_task_variables, ecflow_templates
 from takflow.flow.backends.ecflow.serializer.attributes import _native_variable_quotes
 from takflow.flow.hook import _safe_hook_errors
 from takflow.flow.generate import GenerationContext, generate_workflow
 from takflow.jobs.headers import RESOURCE_TEMPLATE_HELPERS
 from takflow.jobs.render import render_jobs_from_directory
 from takflow.jobs.provenance import job_source, prepared_source, resource_source
+from takflow.jobs.submission import RECONCILED_KILL_CMD
 from takflow.jobs.submission.variables import workflow_log_variables
 from takflow.config.credentials import CredentialHookPoint, get_credential_registry, render_credential
-from takflow.build.assets import _copy_resource_layers
+from takflow.build.assets import _copy_resource_layers, copy_resource_entries
 from takflow.build.manifest import publish_manifest
 from takflow.build.result import BuildArtifact, BuildError, BuildResult, STAGES
 from takflow.build.runtime_config import render_runtime_config
@@ -389,7 +391,11 @@ class _Pipeline:
 
             if self.result.mode == "ecflow":
                 current_jobs = {Path(item.path) for item in self.result.artifacts if item.role == "job"}
-                for node, candidates in ecflow_task_templates(context.suite):
+                needs_kill = False
+                for node, variables in ecflow_task_variables(context.suite):
+                    if variables.get("ECF_KILL_CMD") == RECONCILED_KILL_CMD:
+                        needs_kill = True
+                    candidates = ecflow_templates(node.path, variables)
                     if not candidates or not all(p.is_relative_to(self.context.paths.jobs_dir) for p in candidates):
                         continue
                     if self.result.scope == "full":
@@ -399,6 +405,14 @@ class _Pipeline:
                     if not present:
                         self.fail("BUILD_JOB_INPUT_REQUIRED", node.path,
                                   f"enabled task requires a prepared job template: {candidates[-1]}")
+                if needs_kill:
+                    copy_resource_entries(
+                        self.root, Path(str(files("takflow.jobs"))),
+                        [("ecflow_kill.py", "utils/ecflow/kill.py", False),
+                         ("reconcile.py", "utils/ecflow/reconcile.py", False)],
+                        check_report=self.report, source_layer="takflow",
+                        check_target=lambda target: self.reserve(target, "ecflow_kill"),
+                    )
 
         def shell_renderer(config, output_root, resource_root):
             template = self.context.application.shell_template

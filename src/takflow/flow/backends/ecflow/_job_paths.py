@@ -25,11 +25,12 @@ def ecflow_templates(node_path, variables):
     return tuple(Path(directory, *parts[index:-1], parts[-1] + suffix) for index in range(len(parts)))
 
 
-def ecflow_task_templates(suite):
+def ecflow_task_variables(suite):
+    """Yield each task with the effective variables inherited from its ancestors."""
     def visit(node, inherited):
         variables = inherited | node.raw._variables
         if node.node_type.value == "task":
-            yield node, ecflow_templates(node.path, variables)
+            yield node, variables
         for child in node.children:
             yield from visit(child, variables)
 

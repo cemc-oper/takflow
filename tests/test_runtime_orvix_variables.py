@@ -143,7 +143,7 @@ def test_reconciled_kill_is_a_scoped_ecflow_slurm_override(backend, scheduler, c
         return
     assert list(edits) == ["ECF_KILL_CMD"]
     command = edits["ECF_KILL_CMD"]
-    assert command.startswith("takflow-ecflow-kill ")
+    assert command.startswith("python3 -B %OUTPUT_REPO_BASE%/utils/ecflow/kill.py ")
     assert command.endswith('>> "%ECF_JOB%.kill" 2>&1')
     assert "ECF_PASS" not in command and "--force" not in command
     for field in ("JOB", "NAME", "TRYNO", "RID", "HOST", "PORT"):

@@ -55,4 +55,6 @@ set_reconciled_kill(cleanup_family, config.workload)
 ```
 
 此调用仅在 ecFlow + Orvix + Slurm 下覆盖该节点的 `ECF_KILL_CMD`。
-它不改变提交命令、资源变量或兄弟节点。其他组合继续继承原命令。
+标准构建根据任务最终继承的命令，将 `kill.py` 和 `reconcile.py` 写入输出目录的 `utils/ecflow/`。
+ecFlow 服务端直接用 Python 3 执行构建产物，无需安装 TakFlow 或配置额外的命令路径。
+此设置不改变提交命令、资源变量或兄弟节点。其他组合继续继承原命令。
