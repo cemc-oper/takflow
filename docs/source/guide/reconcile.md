@@ -29,6 +29,12 @@ UI 请求返回只表示服务器已接收请求。可以在 UI 读取 Kill 输�
 `phase=waiting` 表示等待记账。`decision=applied` 表示 force 命令成功，`skip` 表示无需改状态或另一个请求正在处理。
 `review` 或 `failed` 时检查服务日志、调度记录和最新任务状态。若作业启动后丢失回调，可使用下方的独立工具。
 
+**排队取消后的 user 记录**　ecFlow 5.10 和 5.12 在对 submitted 任务执行 force 时会登记一条
+[用户操作产生的 zombie](https://ecflow.readthedocs.io/en/latest/tutorial/advanced_topics/introducing-zombies.html)。
+若来源为 `action(force)`、没有 PID、调用数为 0，并且 Slurm 确认作业未启动，
+这条记录只说明发生了强制状态变更。Kill 脚本不会按任务路径删除记录，以免误删其他尝试的证据。
+若出现子命令调用或发现已分配节点，请重新核对作业号、尝试序号和调度记录。
+
 ## 独立人工核验
 
 本节适用于 Orvix 生成的 Linux 串行 Slurm 作业。由原提交用户对一次已知提交进行核验。
