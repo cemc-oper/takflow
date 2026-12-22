@@ -47,4 +47,20 @@ def set_runtime(
     variables.configure_slurm_node(node, workload_config, task_resource, commands)
 
 
-__all__ = ["set_runtime"]
+def set_reconciled_kill(node: Node, workload_config: WorkloadType) -> None:
+    """Opt a serial ecFlow task or family into verified Orvix/Slurm cancellation."""
+    if (
+        node.engine.backend_type == "ecflow"
+        and workload_config.workload_type == "slurm"
+        and workload_config.submit_carrier == "orvix"
+        and workload_config.scheduler == "slurm"
+    ):
+        node.add_variable(
+            "ECF_KILL_CMD",
+            'takflow-ecflow-kill --job "%ECF_JOB%" --task "%ECF_NAME%" '
+            '--try-no "%ECF_TRYNO%" --rid "%ECF_RID%" --host "%ECF_HOST%" '
+            '--port "%ECF_PORT%" >> "%ECF_JOB%.kill" 2>&1',
+        )
+
+
+__all__ = ["set_reconciled_kill", "set_runtime"]

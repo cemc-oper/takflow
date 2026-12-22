@@ -2,11 +2,14 @@
 
 import pytest
 
-from takflow.flow.backends.ecflow.backend import EcflowBackend
 from takflow.config import SlurmWorkload
 from takflow.flow import WorkflowEngine
+from takflow.flow.backends.ecflow.backend import EcflowBackend
 from takflow.jobs.submission import set_runtime
-from takflow.jobs.submission.variables import ecflow_resource_variables, set_resource_variables
+from takflow.jobs.submission.variables import (
+    ecflow_resource_variables,
+    set_resource_variables,
+)
 from takflow.jobspec import TaskResource
 
 
@@ -112,3 +115,36 @@ def test_carrier_scope_and_explicit_local_declarations(tmp_path, carrier):
         assert f"edit {key} " not in inherited
     for key in ("ECF_JOB_CMD", "ECF_KILL_CMD", "WCKEY", "ORVIX_SCHEDULER"):
         assert f"edit {key} " not in children
+
+
+
+@pytest.mark.parametrize("backend,scheduler,carrier,enabled", [
+    ("ecflow", "slurm", "orvix", True),
+    ("ecflow", "donau", "orvix", False),
+    ("ecflow", "slurm", "slsubmit6", False),
+    ("ecflow", "local", "orvix", False),
+    ("takler", "slurm", "orvix", False),
+])
+def test_reconciled_kill_is_a_scoped_ecflow_slurm_override(backend, scheduler, carrier, enabled):
+    from types import SimpleNamespace
+
+    from takflow.config import ShellWorkload
+    from takflow.jobs.submission import set_reconciled_kill
+
+    edits = {}
+    node = SimpleNamespace(engine=SimpleNamespace(backend_type=backend), add_variable=edits.__setitem__)
+    workload = (
+        ShellWorkload(submit_carrier=carrier) if scheduler == "local" else
+        SlurmWorkload(project="test", submit_carrier=carrier, scheduler=scheduler)
+    )
+    set_reconciled_kill(node, workload)
+    if not enabled:
+        assert edits == {}
+        return
+    assert list(edits) == ["ECF_KILL_CMD"]
+    command = edits["ECF_KILL_CMD"]
+    assert command.startswith("takflow-ecflow-kill ")
+    assert command.endswith('>> "%ECF_JOB%.kill" 2>&1')
+    assert "ECF_PASS" not in command and "--force" not in command
+    for field in ("JOB", "NAME", "TRYNO", "RID", "HOST", "PORT"):
+        assert f'"%ECF_{field}%"' in command
