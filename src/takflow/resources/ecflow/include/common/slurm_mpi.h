@@ -50,6 +50,16 @@ ECF_VIEW
 }
 
 ecf_mpi_wait() {
+    if [ "$1" = failure ]; then
+        # A nested launcher can give ranks their own process groups. With
+        # proctrack/pgid Slurm can report an end while ranks still hold files.
+        (
+            set -o pipefail
+            timeout -k 1 2 scontrol show config | awk '
+                $1 == "ProctrackType" { n++; ok = (NF == 3 && $2 == "=" && $3 == "proctrack/cgroup") }
+                END { exit !(n == 1 && ok) }'
+        ) || { echo "cannot verify Slurm MPI tracking with proctrack/cgroup" >&2; return 1; }
+    fi
     ecf_checks=0
     while [ "$ecf_checks" -lt 5 ]; do
         if [ "$1" = failure ]; then

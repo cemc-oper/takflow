@@ -115,6 +115,28 @@ def test_mpi_nonzero_status_survives_accounting_lag(tmp_path):
     assert calls == ["--init=17", "--abort=trap"] and not sent
 
 
+@pytest.mark.parametrize("shell", ["bash", "ksh93"])
+@pytest.mark.parametrize("change", [
+    {"TRACKER": "proctrack/pgid"},
+    {"TRACKER": "proctrack/linuxproc"},
+    {"TRACKER": ""},
+    {"TRACKER": "proctrack/cgroup\nProctrackType = proctrack/cgroup"},
+    {"CONFIG_RC": "1"},
+])
+def test_mpi_end_record_alone_cannot_prove_rank_exit(tmp_path, shell, change):
+    result, calls, sent = parallel(tmp_path, shell=shell, **change)
+    assert result.returncode == 143
+    assert b"cannot verify Slurm MPI tracking" in result.stderr
+    assert b"cannot confirm MPI exit" in result.stderr
+    assert calls == ["--init=17"] and sent == ["--signal=TERM 17"]
+
+
+def test_success_does_not_need_failure_tracking_query(tmp_path):
+    result, calls, sent = parallel(tmp_path, finish="ecf_release_group", CONFIG_RC="1")
+    assert result.returncode == 0
+    assert calls == ["--init=17", "--complete"] and not sent
+
+
 @pytest.mark.parametrize("state", ["TIMEOUT", "CANCELLED", "COMPLETING"])
 def test_mpi_already_cancelling_does_not_get_another_signal(tmp_path, state):
     result, calls, sent = parallel(tmp_path, JOB_STATE=state)

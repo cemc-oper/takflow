@@ -51,6 +51,10 @@ echo "$1" >> callbacks
     client.chmod(0o700)
     scheduler = tmp_path / "scontrol"
     scheduler.write_text("""#!/bin/sh
+if [ "$*" = "show config" ]; then
+    echo "ProctrackType = ${TRACKER-proctrack/cgroup}"
+    exit "${CONFIG_RC-0}"
+fi
 [ "$*" = "show job 17 -o" ] || exit 3
 if [ -e changed ]; then EFFECTIVE=$UPDATED; fi
 [ "$EFFECTIVE" != unknown ] || exit 2
