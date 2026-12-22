@@ -33,7 +33,8 @@ class Kill(reconcile.Attempt):
         )
         self.live_identity(values)
         self.check_cluster()
-        if self.queued():
+        queued = self.queued()
+        if queued:
             # Guard against a reused Slurm ID before signalling a live job.
             job = self.request("scontrol", "show", "job", args.job_id, "-o")
             fields = dict(item.split("=", 1) for item in job.split() if "=" in item)
@@ -47,11 +48,11 @@ class Kill(reconcile.Attempt):
         reconcile.check(self.query("ECF_PASS") == values["ECF_PASS"], "obsolete-credential")
         reconcile.check(os.path.samestat(os.fstat(guard.fileno()), self.job.stat()), "file-replaced")
         reconcile.check(self.read_info() == record, "attempt-files-changed")
-        return snapshot
+        return snapshot, queued
 
     def evaluate(self):
         with reconcile.original(self.job, lock=True) as guard:
-            snapshot = self.target(guard)
+            snapshot, verified_live = self.target(guard)
             self.progress("cancelling")
             try:
                 # Orvix has its own grace period. Never retry the cancellation in the poll loop.
@@ -65,7 +66,10 @@ class Kill(reconcile.Attempt):
                 try:
                     return self.reconcile(guard, snapshot)
                 except reconcile.Decision as exc:
-                    if exc.decision != "wait":
+                    # A fresh sacct row can still contain placeholder submission fields.
+                    # Only wait for it if scontrol identified this job before cancellation.
+                    settling = verified_live and exc.reason == "submission-mismatch"
+                    if exc.decision != "wait" and not settling:
                         raise
                     if exc.reason != last_reason:
                         self.progress("waiting", reason=exc.reason)

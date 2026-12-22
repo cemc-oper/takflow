@@ -123,6 +123,37 @@ def test_delayed_accounting_does_not_require_another_kill(case, monkeypatch):
     assert case.now == 8 and len(case.kills) == len(case.callbacks) == 1
 
 
+@pytest.mark.parametrize("settles", [True, False])
+def test_cancelled_pending_record_must_settle_before_abort(case, monkeypatch, settles):
+    case.state = "submitted"
+    case.vars["ECF_RID"] = ""
+    case.queue = "17"
+    case.controller = f"JobId=17 UserId=user(11) JobName=clean Command={case.submit}"
+    case.cancel = lambda: setattr(case, "queue", "")
+    case.rows = []
+
+    def delayed(seconds):
+        assert not case.callbacks
+        case.now += seconds
+        case.rows = [PENDING if settles and case.now >= 4 else PENDING.replace("clean", "allocation")]
+
+    monkeypatch.setattr(reconcile.time, "sleep", delayed)
+    result = case.kill()
+    assert len(case.kills) == 1
+    if settles:
+        assert result["decision"] == "applied" and len(case.callbacks) == 1 and case.now == 6
+    else:
+        assert result["decision"] == "review" and result["reason"] == "submission-mismatch"
+        assert not case.callbacks and case.now == 45
+
+
+def test_old_job_with_conflicting_accounting_stops_immediately(case):
+    case.rows[0] = case.rows[0].replace("clean", "other")
+    result = case.kill()
+    assert result["decision"] == "review" and result["reason"] == "submission-mismatch"
+    assert not case.callbacks and case.now == 0
+
+
 def test_changed_attempt_after_cancellation_must_not_be_aborted(case):
     case.cancel = lambda: case.vars.update(ECF_TRYNO="2")
     assert case.kill()["reason"] == "attempt-changed"
