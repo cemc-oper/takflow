@@ -43,7 +43,7 @@ ecFlow 的两种载体使用相同的 `TaskResource` 输入。takler 的调度�
 下级任务可继承提交和取消命令。队列、时限、内存、并行规模及 requeue 可以声明在 suite、
 family 或 task 上，字段与回退规则见[作业资源描述](jobspec.md)。
 
-## 对串行任务启用 Kill 后自动核验
+## 对串行任务启用排队取消补报
 
 使用公共 head、tail 和 Orvix 的 Linux 串行 Slurm 作业可以在任务或同类 family 上显式启用。
 在加载生成定义前，先按[部署说明](reconcile.md)检查 ecFlow 服务进程的执行环境。
@@ -55,6 +55,6 @@ set_reconciled_kill(cleanup_family, config.workload)
 ```
 
 此调用仅在 ecFlow + Orvix + Slurm 下覆盖该节点的 `ECF_KILL_CMD`。
-标准构建根据任务最终继承的命令，将 `kill.py` 和 `reconcile.py` 写入输出目录的 `utils/ecflow/`。
-ecFlow 服务端直接用 Python 3 执行构建产物，无需安装 TakFlow 或配置额外的命令路径。
+标准构建根据任务最终继承的命令，将 `utils/orvix_ecflow_kill.sh` 写入输出目录。
+ecFlow 通过 Bash 读取 Orvix TSV。确认原提交在排队期间被取消且仍为同一次 submitted 时才强制设为 aborted。
 此设置不改变提交命令、资源变量或兄弟节点。其他组合继续继承原命令。

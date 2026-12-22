@@ -1,225 +1,174 @@
-"""Exercise the ecFlow Kill entry against the same records as manual reconciliation."""
+"""Exercise the packaged Kill script without Python, jq, Slurm clients or a job file."""
 
-import json
-from types import SimpleNamespace
+from importlib.resources import files
+import os
+from pathlib import Path
+import shutil
+import subprocess
 
 import pytest
-from test_reconcile import PENDING, SECRET, Simulation
 
-from takflow.jobs import ecflow_kill, reconcile
+
+SCRIPT = Path(str(files("takflow").joinpath("resources/ecflow/orvix_ecflow_kill.sh")))
+CANCELLED = dict(scheduler="slurm", job_id="42", state="CANCELLED", terminal=True, started=False)
+TASK = "/mcv/cleanup"
+QUERY = f"--query trigger {TASK} {TASK} == submitted and {TASK}:ECF_TRYNO == 1"
+
+
+def tsv(record):
+    def value(v):
+        if v is None:
+            return "null"
+        return str(v).lower() if isinstance(v, bool) else str(v)
+
+    fields = ("job_id", "scheduler", "state", "terminal", "started")
+    return "\t".join(value(record[key]) for key in fields if key in record)
+
+
+def command(path, body):
+    path.write_text("#!/bin/bash\nset -eu\n" + body)
+    path.chmod(0o700)
 
 
 @pytest.fixture
-def case(tmp_path, monkeypatch):
-    sim = Simulation(tmp_path)
-    sim.kills = []
-    sim.cancel = lambda: None
-    sim.now = 0
-
-    def command(*cmd, **kwargs):
-        if cmd[0] != "orvix":
-            return sim.command(*cmd, **kwargs)
-        assert cmd == ("orvix", "kill", str(sim.record))
-        sim.kills.append(cmd)
-        sim.cancel()
-        return ""
-
-    def advance(seconds):
-        sim.now += seconds
-
-    def kill():
-        args = SimpleNamespace(**vars(sim.args), try_no="1", rid="17" if sim.state != "submitted" else "")
-        args.job_id = args.cluster = None
-        attempt = ecflow_kill.Kill(args)
-        attempt.owner = "user"
-        return attempt.run()
-
-    sim.kill = kill
-    monkeypatch.setattr(reconcile, "command", command)
-    monkeypatch.setattr(reconcile.time, "monotonic", lambda: sim.now)
-    monkeypatch.setattr(reconcile.time, "sleep", advance)
-    return sim
-
-
-@pytest.mark.parametrize("pending", [True, False])
-def test_kill_recovers_original_attempt_once(case, pending, capsys):
-    if pending:
-        case.state = "submitted"
-        case.vars["ECF_RID"] = ""
-        case.rows = [PENDING]
-    result = case.kill()
-    assert result["decision"] == "applied" and result["after"] == "aborted"
-    assert result["job_id"] == "17" and result["cluster"] == "lab"
-    assert case.callbacks[0][1]["ECF_RID"] == case.vars["ECF_RID"]
-    assert case.kill()["decision"] == "skip"
-    assert len(case.kills) == len(case.callbacks) == 1
-    assert SECRET not in capsys.readouterr().out + json.dumps(result)
-
-
-@pytest.mark.parametrize("state", ["complete", "aborted"])
-def test_existing_callback_stops_kill_without_waiting_for_accounting(case, state):
-    case.cancel = lambda: setattr(case, "state", state)
-    case.rows = []
-    assert case.kill()["decision"] == "skip"
-    assert len(case.kills) == 1 and not case.callbacks and case.now == 0
-
-
-def test_overlapping_kill_and_manual_reconciliation_do_not_cancel_twice(case):
-    def during_cancel():
-        assert case.kill()["reason"] == "attempt-locked"
-        assert case.run() == ("wait", "attempt-locked")
-
-    case.cancel = during_cancel
-    assert case.kill()["decision"] == "applied"
-    assert len(case.kills) == len(case.callbacks) == 1
-
-
-def test_cancel_failure_stops_before_abort(case):
-    def refuse():
-        raise reconcile.Decision("wait", "query-unavailable")
-
-    case.cancel = refuse
-    assert case.kill()["reason"] == "cancel-failed"
-    assert not case.callbacks and case.now == 0
-
-
-@pytest.mark.parametrize("change", ["try", "pass", "cluster", "rid", "file", "owner"])
-def test_untrusted_or_obsolete_request_does_not_cancel(case, change):
-    if change == "try":
-        case.vars["ECF_TRYNO"] = "2"
-    if change == "pass":
-        case.vars["ECF_PASS"] = "new"
-    if change == "cluster":
-        case.cluster = "other"
-    if change == "rid":
-        case.vars["ECF_RID"] = "55"
-    if change == "file":
-        case.record.chmod(0o666)
-    if change == "owner":
-        case.queue = "17"
-        case.controller = "JobId=17 UserId=other(11) JobName=clean Command=" + str(case.submit)
-    assert case.kill()["decision"] in ("skip", "review")
-    assert not case.kills and not case.callbacks
-
-
-def test_wait_is_bounded_and_does_not_repeat_cancel(case):
-    case.cancel = lambda: setattr(case, "queue", "17")
-    result = case.kill()
-    assert result["decision"] == "wait" and result["reason"] == "still-queued"
-    assert case.now == 45 and len(case.kills) == 1 and not case.callbacks
-
-
-def test_delayed_accounting_does_not_require_another_kill(case, monkeypatch):
-    rows = case.rows
-    case.rows = []
-
-    def delayed(seconds):
-        case.now += seconds
-        if case.now >= 6:
-            case.rows = rows
-
-    monkeypatch.setattr(reconcile.time, "sleep", delayed)
-    assert case.kill()["decision"] == "applied"
-    assert case.now == 8 and len(case.kills) == len(case.callbacks) == 1
-
-
-@pytest.mark.parametrize("settles", [True, False])
-def test_cancelled_pending_record_must_settle_before_abort(case, monkeypatch, settles):
-    case.state = "submitted"
-    case.vars["ECF_RID"] = ""
-    case.queue = "17"
-    case.controller = f"JobId=17 UserId=user(11) JobName=clean Command={case.submit}"
-    case.cancel = lambda: setattr(case, "queue", "")
-    case.rows = []
-
-    def delayed(seconds):
-        assert not case.callbacks
-        case.now += seconds
-        case.rows = [PENDING if settles and case.now >= 4 else PENDING.replace("clean", "allocation")]
-
-    monkeypatch.setattr(reconcile.time, "sleep", delayed)
-    result = case.kill()
-    assert len(case.kills) == 1
-    if settles:
-        assert result["decision"] == "applied" and len(case.callbacks) == 1 and case.now == 6
-    else:
-        assert result["decision"] == "review" and result["reason"] == "submission-mismatch"
-        assert not case.callbacks and case.now == 45
-
-
-def test_old_job_with_conflicting_accounting_stops_immediately(case):
-    case.rows[0] = case.rows[0].replace("clean", "other")
-    result = case.kill()
-    assert result["decision"] == "review" and result["reason"] == "submission-mismatch"
-    assert not case.callbacks and case.now == 0
-
-
-def test_changed_attempt_after_cancellation_must_not_be_aborted(case):
-    case.cancel = lambda: case.vars.update(ECF_TRYNO="2")
-    assert case.kill()["reason"] == "attempt-changed"
-    assert len(case.kills) == 1 and not case.callbacks
-
-
-def test_unconfirmed_abort_is_never_retried(case):
-    case.fail = True
-    assert case.kill()["reason"] == "callback-unconfirmed"
-    assert len(case.kills) == len(case.callbacks) == 1
-
-
-def test_cli_busy_then_active_job(case, monkeypatch, capsys):
-    monkeypatch.setattr(reconcile.pwd, "getpwuid", lambda uid: SimpleNamespace(pw_name="user"))
+def invoke(tmp_path):
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name in ("bash", "timeout", "flock", "stat", "sleep", "cat", "mv"):
+        path = shutil.which(name)
+        if not path:
+            pytest.skip(f"{name} unavailable")
+        (tools / name).symlink_to(path)
+    info = tmp_path / "with spaces/mcv/cleanup.job1.info.yaml"
+    info.parent.mkdir(parents=True)
+    info.write_text("job_id: '42'\n")
+    command(tools / "orvix", r'''
+case "$1" in
+    kill)
+        [[ $# == 2 && $2 == "$INFO" ]]
+        echo kill >> calls
+        if [[ $REPLACE == kill ]]; then echo "job_id: '43'" > "$INFO"; fi
+        exit "$KILL_RC" ;;
+    status)
+        [[ $# == 4 && $2 == --format && $3 == tsv && $4 == "$INFO" ]]
+        echo status >> calls
+        if [[ -e first ]]; then cat first; mv first used; else cat result; fi
+        exit "$STATUS_RC" ;;
+    *) exit 90 ;;
+esac
+''')
+    command(tools / "ecflow_client", r'''
+[[ $1 == --host=login_1 && $2 == --port=31000 ]]
+shift 2
+echo "$*" >> calls
+case "$1" in
+    --query)
+        if [[ $REPLACE == query ]]; then
+            echo changed > new
+            mv new "$INFO"
+        fi
+        echo "$MATCH"
+        exit "$QUERY_RC" ;;
+    --force=aborted) exit "$FORCE_RC" ;;
+    *) exit 90 ;;
+esac
+''')
     args = [
-        "--host",
-        "node",
-        "--port",
-        "32123",
-        "--task",
-        "/s/clean",
-        "--job",
-        str(case.source),
-        "--try-no",
-        "1",
-        "--rid",
-        "17",
+        str(tools / "bash"), str(SCRIPT), "--task", TASK, "--try-no", "1",
+        "--info", str(info), "--port", "31000", "--host", "login_1",
     ]
-    case.queue = "17"
-    case.controller = f"JobId=17 UserId=user(11) JobName=clean Command={case.submit}"
-    case.cancel = lambda: setattr(case, "queue", "")
-    with reconcile.original(case.source, lock=True):
-        assert ecflow_kill.main(args) == 0
-    assert not case.kills
-    assert ecflow_kill.main(args) == 0
-    lines = [json.loads(s) for s in capsys.readouterr().out.splitlines()]
-    assert lines[0]["reason"] == "attempt-locked"
-    assert lines[1]["phase"] == "cancelling"
-    assert lines[-1]["decision"] == "applied"
-    assert SECRET not in str(lines)
+
+    def run(result=CANCELLED, *, first=None, extra=(), locked=False, **options):
+        (tmp_path / "result").write_text(result if isinstance(result, str) else tsv(result))
+        if first is not None:
+            (tmp_path / "first").write_text(tsv(first))
+        env = dict(PATH=str(tools), INFO=str(info), KILL_RC="0", STATUS_RC="0", QUERY_RC="0",
+                   FORCE_RC="0", MATCH="true", REPLACE="")
+        env.update(options)
+        calls = tmp_path / "calls"
+        calls.write_text("")
+        with info.open() as guard:
+            if locked:
+                import fcntl
+                fcntl.flock(guard.fileno(), fcntl.LOCK_EX)
+            actual = subprocess.run([*args, *extra], cwd=tmp_path, env=env, capture_output=True,
+                                    text=True, timeout=22)
+        return actual, calls.read_text().splitlines()
+    return run
 
 
-def test_cli_refuses_reused_paths_even_if_current_server_matches_files(case, monkeypatch):
-    monkeypatch.setattr(reconcile.pwd, "getpwuid", lambda uid: SimpleNamespace(pw_name="user"))
-    args = ["--host", "node", "--port", "32123", "--task", "/s/clean", "--job", str(case.source)]
-    for attempt, rid in (("2", "17"), ("1", "19")):
-        assert ecflow_kill.main([*args, "--try-no", attempt, "--rid", rid]) == 3
-    assert not case.kills and not case.callbacks
+def test_held_cancel_retries_only_status_then_queries_once(invoke):
+    result, calls = invoke(first=dict(CANCELLED, terminal=False, state="UNKNOWN", started=None))
+    assert result.returncode == 0
+    assert "phase=waiting" in result.stdout and "decision=applied" in result.stdout
+    assert calls == ["kill", "status", "status", QUERY, f"--force=aborted {TASK}"]
 
 
-def test_late_file_replacement_blocks_abort(case):
-    case.cancel = lambda: case.source.write_text(case.source.read_text().replace(SECRET, "replaced"))
-    assert case.kill()["decision"] == "review"
-    assert len(case.kills) == 1 and not case.callbacks
+@pytest.mark.parametrize("state, terminal", [
+    ("RUNNING", False), ("PENDING", False), ("CANCELLED", True), ("TIMEOUT", True),
+    ("FAILED", True), ("COMPLETED", True),
+])
+def test_already_started_never_queries_ecflow(invoke, state, terminal):
+    result, calls = invoke(dict(CANCELLED, state=state, terminal=terminal, started=True))
+    assert result.returncode == 0 and "reason=started" in result.stdout
+    assert calls == ["kill", "status"]
 
 
-def test_deadline_limits_external_commands(monkeypatch):
-    monkeypatch.setattr(reconcile.time, "monotonic", lambda: 12.5)
-    timeouts = []
+@pytest.mark.parametrize("result", [
+    dict(CANCELLED, state="COMPLETED"), dict(CANCELLED, state="FAILED"),
+    dict(CANCELLED, scheduler="donau"), dict(CANCELLED, job_id=""), "bad tsv", dict(CANCELLED, started="FALSE"),
+    dict(CANCELLED, started="false\textra"), dict(CANCELLED, terminal="1"),
+    {key: value for key, value in CANCELLED.items() if key != "started"},
+    tsv(CANCELLED) + "\n" + tsv(CANCELLED),
+])
+def test_no_ecflow_on_untrusted_or_unrelated_result(invoke, result):
+    actual, calls = invoke(result)
+    assert calls == ["kill", "status"]
+    assert "decision=applied" not in actual.stdout
 
-    def run(cmd, **options):
-        timeouts.append(options["timeout"])
-        return SimpleNamespace(stdout=b"test")
 
-    monkeypatch.setattr(reconcile.subprocess, "run", run)
-    assert reconcile.command("squeue", deadline=13) == "test"
-    with pytest.raises(reconcile.Decision, match="verification-timeout"):
-        reconcile.command("squeue", deadline=12)
-    assert timeouts == [0.5]
+def test_never_treat_null_as_false(invoke):
+    result, calls = invoke(dict(CANCELLED, started=None))
+    assert result.returncode == 3 and "decision=review" in result.stdout
+    assert calls[0] == "kill" and set(calls[1:]) == {"status"}
+
+
+@pytest.mark.parametrize("first", [
+    dict(CANCELLED, terminal=False),
+    dict(CANCELLED, state="PENDING", terminal=False),
+])
+def test_uncertain_status_can_resolve_as_started(invoke, first):
+    result, calls = invoke(dict(CANCELLED, started=True), first=first)
+    assert result.returncode == 0
+    assert calls == ["kill", "status", "status"]
+
+
+def test_job_id_changed_between_polls(invoke):
+    result, calls = invoke(first=dict(CANCELLED, job_id="41", started=None))
+    assert result.returncode == 3 and "job-changed" in result.stdout
+    assert calls == ["kill", "status", "status"]
+
+
+@pytest.mark.parametrize("options,rc,reason,commands", [
+    ({"KILL_RC": "9"}, 4, "cancel-failed", ["kill"]),
+    ({"MATCH": "false"}, 0, "attempt-changed", ["kill", "status", QUERY]),
+    ({"MATCH": "invalid"}, 3, "invalid-query", ["kill", "status", QUERY]),
+    ({"QUERY_RC": "2"}, 4, "query-failed", ["kill", "status", QUERY]),
+    ({"FORCE_RC": "1"}, 4, "force-failed", ["kill", "status", QUERY, f"--force=aborted {TASK}"]),
+    ({"REPLACE": "kill"}, 3, "info-changed", ["kill"]),
+    ({"REPLACE": "query"}, 3, "info-changed", ["kill", "status", QUERY]),
+    ({"locked": True}, 0, "attempt-locked", []),
+])
+def test_stop_conditions(invoke, options, rc, reason, commands):
+    result, calls = invoke(**options)
+    assert result.returncode == rc and f"reason={reason}" in result.stdout
+    assert calls == commands
+
+
+@pytest.mark.parametrize("extra", [
+    ("--task", "/mcv/other"), ("--try-no", "2"), ("--try-no", "1 or 1"),
+    ("--port", "70000"), ("--host",), ("--host", ""), ("--rid", "42"), ("arg",),
+])
+def test_invalid_request_cannot_cancel(invoke, extra):
+    result, calls = invoke(extra=extra)
+    assert result.returncode == 2 and not calls

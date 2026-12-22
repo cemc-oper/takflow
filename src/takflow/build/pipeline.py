@@ -407,9 +407,8 @@ class _Pipeline:
                                   f"enabled task requires a prepared job template: {candidates[-1]}")
                 if needs_kill:
                     copy_resource_entries(
-                        self.root, Path(str(files("takflow.jobs"))),
-                        [("ecflow_kill.py", "utils/ecflow/kill.py", False),
-                         ("reconcile.py", "utils/ecflow/reconcile.py", False)],
+                        self.root, Path(str(files("takflow").joinpath("resources"))),
+                        [("ecflow/orvix_ecflow_kill.sh", "utils/orvix_ecflow_kill.sh", False)],
                         check_report=self.report, source_layer="takflow",
                         check_target=lambda target: self.reserve(target, "ecflow_kill"),
                     )

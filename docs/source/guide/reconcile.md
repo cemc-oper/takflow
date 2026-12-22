@@ -1,28 +1,40 @@
-# 核验并补报 ecFlow 作业终态
+# 取消排队作业与核验残留任务
 
-适用于 Orvix 生成的 Linux 串行 Slurm 作业。排队取消、init 后直接 SIGKILL 或墙钟超时可能让 ecFlow 停在 `submitted` 或 `active`。可在[指定任务或 family](carriers.md)启用 UI Kill 自动核验，也可以由原提交用户对**一次已知的提交**运行独立的核验脚本。
+## UI Kill
 
-## UI Kill 自动核验
+对[显式启用的任务或 family](carriers.md)，ecFlow 服务进程从生成目录运行
+`utils/orvix_ecflow_kill.sh`，提交仍使用原有的 `orvix submit`。
+更新后请重新构建并加载定义。保留原提交用户的私有运行目录和对应的
+`%ECF_JOB%.info.yaml`，使用标准的 `/suite/.../task.jobN.info.yaml` 路径。
 
-**TakFlow 只用于构建。** 标准构建的 `workflow` 阶段为使用此命令的流程写入 `utils/ecflow/kill.py` 和 `utils/ecflow/reconcile.py`。完整构建会在 `generation_manifest.json` 中记录两个文件。部署时保留它们在输出目录中的相对位置，并让服务端能访问定义中 `OUTPUT_REPO_BASE` 指定的目录。已有定义需要重新生成并加载。
-
-ecFlow 服务用户应为原提交用户，使用本用户独占的运行目录，保留原作业及其 `.info.yaml` 和 `.submit`。服务环境需要 Linux、Python 3.6+、PyYAML、Orvix、ecFlow 和 Slurm 客户端。将 `OUTPUT_REPO_BASE` 设为构建输出目录后，可在服务环境中检查部署结果。
+服务端需要 Linux、Bash、flock、stat、timeout、sleep、ecflow_client 和支持
+`orvix status --format tsv` 的 Orvix。服务用户需有权在对应任务上执行 force。
+取消脚本无需安装 TakFlow、Python 或 jq，无需打开 job 文件，也不读取回调密码。
+发布前可在服务用户环境中核对脚本参数并检查一个已知作业的状态。
 
 ```bash
-python3 -B "$OUTPUT_REPO_BASE/utils/ecflow/kill.py" --help
-python3 -B "$OUTPUT_REPO_BASE/utils/ecflow/reconcile.py" --help
-command -v orvix ecflow_client scontrol squeue sacct
+bash "$OUTPUT_REPO_BASE/utils/orvix_ecflow_kill.sh" --help
+orvix status --format tsv "$INFO"
 ```
 
-1. 在 UI 执行一次 Kill。入口检查原作业、调度集群、任务身份及当前尝试。通过后只调用一次 `orvix kill`。取消失败时退出，不补报。同一原作业已被锁定时立即返回 `attempt-locked`，当前操作继续。
-2. trap 已经上报、任务已完成或已换尝试时停止。若任务仍匹配，按下述条件核验。仅在原作业已异常结束时才以原身份补报一次 abort。运行中的作业仍由作业自身清理。
-3. 查看 `%ECF_JOB%.kill` 中的脱敏记录，或用 `ecflow_client --file=/suite/family/task kill` 读取。命令受理时节点可能仍显示原状态。取消调用本身有 75 秒上限，成功返回后另有最多 45 秒用于核验。遇到暂缺的记账或仍在收尾等情况，每隔约 2 秒复查。若仍为 `wait`、`review` 或 `failed`，按下文只读复核。不会启动常驻服务或自动重发结果不明的回调。
+TSV 依次为作业号、调度器、状态、是否终止、是否启动过。每次请求先在提交记录上取非阻塞锁，
+再调用一次 `orvix kill`。取消失败立即退出。成功后在 12 秒内复查状态，已启动的作业由 trap
+处理。只有 `slurm`、`CANCELLED`、`true`、`false` 才允许继续。重排后再次等待的作业可能已运行过。
+若 `started` 为 `null`、命令版本不兼容或提交记录发生改变，保留现场复核。
 
-取消前已通过控制器核对在队作业时，刚写入的记账可能还缺少准确的提交信息。此时在同一个 45 秒窗口内复查，仍需两次完整、稳定且匹配的记账才会补报。超过时限仍不匹配就保留现场。对于触发 Kill 前已经离队的作业，提交信息冲突时直接停止。
+脚本用一次 `--query trigger` 共同核对尝试序号和 `submitted` 状态。命中时只对该任务调用一次
+`--force=aborted`。两次请求之间仍可能发生人为重排，处理期间不要手动重置或替换同一路径的任务。
+UI 请求返回只表示服务器已接收请求。可以在 UI 读取 Kill 输出，或在对应服务器上执行
+`ecflow_client --file=/suite/family/task kill`。记录中的 `phase=cancelling` 表示正在取消，
+`phase=waiting` 表示等待记账。`decision=applied` 表示 force 命令成功，`skip` 表示无需改状态或另一个请求正在处理。
+`review` 或 `failed` 时检查服务日志、调度记录和最新任务状态。若作业启动后丢失回调，可使用下方的独立工具。
 
-## 独立核验
+## 独立人工核验
 
-提交时保留任务绝对路径、原始 `ECF_JOB` 绝对路径、Slurm 集群名和作业号、ecFlow 主机和端口。登录环境要能访问同一台 ecFlow 服务，并能执行 `scontrol`、`squeue`、`sacct` 和 `ecflow_client`。启用自动核验的流程随构建产物提供以下脚本。已安装 TakFlow 的维护环境也可使用等价命令 `takflow-reconcile`。
+本节适用于 Orvix 生成的 Linux 串行 Slurm 作业。由原提交用户对一次已知提交进行核验。
+人工工具需要下列额外文件和运行环境。UI Kill 路径不会调用它。
+
+提交时保留任务绝对路径、原始 `ECF_JOB` 绝对路径、Slurm 集群名和作业号、ecFlow 主机和端口。登录环境要能访问同一台 ecFlow 服务，并能执行 `scontrol`、`squeue`、`sacct` 和 `ecflow_client`。安装 TakFlow 后可直接使用入口。在只有 Python 3.6+ 和 PyYAML 的 Linux 登录节点，也可单独部署原包内的 `takflow/jobs/reconcile.py`，以 `python3 reconcile.py` 调用。
 
 以下命令在 Bash 中运行。将变量设为本次提交时保存的值。审计文件请放在本用户的私有目录中。
 
@@ -32,12 +44,12 @@ target=(--cluster "$CLUSTER" --job-id "$JOB_ID" --job "$ORIGINAL_JOB"
         --host "$SERVER_HOST" --port "$SERVER_PORT" --task "$TASK_PATH")
 
 # 默认只读，输出一行 JSON
-python3 -B "$OUTPUT_REPO_BASE/utils/ecflow/reconcile.py" "${target[@]}"
+takflow-reconcile "${target[@]}"
 # 确认目标和原因后执行。此命令会重新核验全部条件
-python3 -B "$OUTPUT_REPO_BASE/utils/ecflow/reconcile.py" "${target[@]}" --apply >> "$PRIVATE_DIR/reconcile.jsonl"
+takflow-reconcile "${target[@]}" --apply >> "$PRIVATE_DIR/reconcile.jsonl"
 ```
 
-独立命令只核验和补报，不取消作业。可由值班人员或已有的作业终态处理程序按次调用。不要把独立命令直接放在 `ECF_KILL_CMD`、作业自身或仍处于清理过程的 epilog 中。独立补报后，原任务剩余的 ecFlow 重试次数仍可能生效。
+入口按次运行。可由值班人员调用，也可由已有的作业终态处理程序用提交时保存的六个参数调用。不要放在 `ECF_KILL_CMD`、作业自身或仍处于清理过程的 epilog 中。本工具不创建后台服务，不自动扫描其他任务，不申请新的 Slurm 作业。原任务剩余的 ecFlow 重试次数仍然生效。
 
 | decision | 退出码 | 后续处理 |
 | --- | --- | --- |

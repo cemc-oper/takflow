@@ -6,10 +6,8 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 
 import pytest
-import yaml
 from jinja2 import TemplateNotFound, UndefinedError
 
 from takflow.application import (
@@ -100,23 +98,19 @@ def test_kill_runs_from_build_output_without_takflow(tmp_path, resources):
     with application(resources).prepare(raw) as context:
         result = build(context, before_save=enable_kill)
         manifest = json.loads(result.manifest_path.read_text())
-        tools = output / "utils/ecflow"
-        for name in ("kill.py", "reconcile.py"):
-            script = tools / name
-            (entry,) = [item for item in manifest["artifacts"] if item["path"] == str(script)]
-            assert entry["stage"] == "workflow" and entry["kind"] == "copied"
-            assert entry["sha256"] == hashlib.sha256(script.read_bytes()).hexdigest()
-        (tools / "kill.py").write_text("stale")
-        (tools / "reconcile.py").unlink()
+        script = output / "utils/orvix_ecflow_kill.sh"
+        (entry,) = [item for item in manifest["artifacts"] if item["path"] == str(script)]
+        assert entry["stage"] == "workflow" and entry["kind"] == "copied"
+        assert entry["sha256"] == hashlib.sha256(script.read_bytes()).hexdigest()
+        assert not (output / "utils/ecflow").exists()
+        script.write_text("stale")
         run_stage(context, "workflow", before_save=enable_kill)
+        assert hashlib.sha256(script.read_bytes()).hexdigest() == entry["sha256"]
+        script.unlink()
+        build(context, before_save=enable_kill)
 
-    # Disable site-packages and expose only PyYAML to a fresh interpreter.
-    (tmp_path / "yaml").symlink_to(Path(yaml.__file__).parent, target_is_directory=True)
-    env = dict(os.environ, PYTHONPATH=str(tmp_path))
-    for script in (tools / "kill.py", tools / "reconcile.py"):
-        subprocess.run([sys.executable, "-B", "-S", str(script), "--help"],
-                       env=env, cwd=tmp_path, check=True, capture_output=True)
-    assert not (tools / "__pycache__").exists()
+    subprocess.run(["bash", str(script), "--help"], cwd=tmp_path, check=True, capture_output=True)
+    assert "python" not in script.read_text().lower()
 
 
 def test_unused_kill_command_does_not_add_runtime_files(tmp_path, resources):
@@ -127,17 +121,17 @@ def test_unused_kill_command_does_not_add_runtime_files(tmp_path, resources):
     output = tmp_path / "output"
     with application(resources).prepare(data(output, workload={"workload_type": "slurm", "project": "test"})) as ctx:
         build(ctx, before_save=override)
-    assert not (output / "utils/ecflow").exists()
+    assert not (output / "utils/orvix_ecflow_kill.sh").exists()
 
 
 def test_kill_cannot_overwrite_an_application_resource(tmp_path, resources):
     output = tmp_path / "output"
-    put(resources, "utils/ecflow/kill.py", "application-owned")
+    put(resources, "utils/orvix_ecflow_kill.sh", "application-owned")
     raw = data(output, workload={"workload_type": "slurm", "project": "test"})
     with application(resources).prepare(raw) as context, pytest.raises(BuildError) as caught:
         build(context, before_save=enable_kill)
     assert any(d["code"] == "BUILD_OUTPUT_COLLISION" for d in caught.value.result.diagnostics)
-    assert (output / "utils/ecflow/kill.py").read_text() == "application-owned"
+    assert (output / "utils/orvix_ecflow_kill.sh").read_text() == "application-owned"
     assert not (output / "generation_manifest.json").exists()
 
 
