@@ -45,9 +45,9 @@ init、complete 和 abort：业务返回 0 后继续执行下一步，业务返�
 让 `invoke_script()` 独占一行。把它放在 `if` 条件或 `&&`、`||` 的条件位置
 可能抑制脚本所依赖的 `set -e`。
 
-#### 串行作业的信号处理
+#### Slurm 作业的信号处理
 
-在 Linux 上通过 Orvix 提交到 Slurm 的串行 ecFlow 作业，使用公共资源头、公共 head 和 tail
+在 Linux 上通过 Orvix 提交到 Slurm 的串行和并行 ecFlow 作业，使用公共资源头、公共 head 和 tail
 及 `invoke_script()` 时，TakFlow 默认启用独立进程组。无需在每个应用中重复声明。
 
 ```jinja
@@ -63,13 +63,26 @@ Local 和 Donau 仍在前台调用业务。单独维护头尾、动态选择头�
 或未调用脚本的模板由应用负责生命周期。显式 `process_group=false` 可关闭该次调用的管理，
 旧模板的 `process_group=true` 保留原有的逐次启用行为。
 该选项需要 Bash 或 ksh93、Linux procfs、支持小数秒的 `sleep` 和 GNU `timeout`。
-父 Shell 仍等待业务结果。收到终止信号后，它只向本次创建的进程组转发 TERM。
+父 Shell 仍等待业务结果。收到终止信号后，它向本次创建的本地进程组转发 TERM。
 约 4 秒后仍有进程存活时发送 KILL，再观察约 2 秒。确认业务组退出并回收子进程后，
 父 Shell 才上报 abort。清理和回调共用约 16 秒的预算，部署时需核对调度器的宽限期。
 组身份无法确认、清理超时或回调失败时，应核对调度器终态和 ecFlow 的当前尝试。
 
-该选项不管理脱离进程组的后台服务、远端 MPI 进程或其他作业步骤。Shell 和 Takler
-工作流保留原有的调用方式。
+该选项不管理脱离进程组的后台服务。Shell 和 Takler 工作流保留原有的调用方式。
+
+#### MPI 作业的退出条件
+
+资源头指定 `job_type="parallel"` 时，公共流程另外加载 `common/slurm_mpi.h`。
+适用范围是单个 Slurm 作业运行一次由 Slurm 管理的 MPI 程序。收到 TERM 后，父 Shell 核对
+作业号、重启次数和提交脚本路径。作业仍在 RUNNING 时，按整个作业号补发一次
+`scancel --signal=TERM "$SLURM_JOB_ID"`。命令不指定 step，也不对整个作业补发 KILL。
+整作业的强制清理由 Slurm 负责。原有资源布局和 MPI 启动命令不变。
+
+本地启动器退出后，`squeue` 必须仍能看到 batch 且看不到运行中的业务。
+失败时还要用 `sacct` 确认 MPI 运行记录已有终态和结束时间，再允许上报 abort。
+查询使用当前作业号。若业务在启动 MPI 前失败、记账过慢或查询失败，脚本可能暂缓回调，
+需核对调度器记录和当前尝试。成功分支允许直接跳过 MPI。
+通过 SSH 自行启动的远程进程不受此判断保护。
 
 #### Slurm 重排
 

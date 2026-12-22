@@ -62,11 +62,26 @@ ecf_error() {
         wait
     fi
     if [ "$ecf_phase" = running ]; then
-        if [ "$ecf_slurm" = 1 ] && [ "$ecf_term" = 1 ]; then
-            # Refresh after cleanup. Requeue can change while the job is running.
+        if [ "$ecf_managed" = 1 ] && [ "$ecf_slurm" = 1 ] && [ "${ecf_mpi_owner:-}" = "$$" ]; then
+            set +x
+            if ! ecf_mpi_wait failure || ! ecf_mpi_current; then
+                echo "ecFlow abort deferred: cannot confirm MPI exit for $ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
+                exit "$ecf_rc"
+            fi
+            unset ecf_record
+            set -x
+            if ! ecf_abort_budget; then
+                echo "ecFlow abort deferred: MPI cleanup deadline reached for $ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
+                exit "$ecf_rc"
+            fi
+        elif [ "$ecf_slurm" = 1 ] && [ "$ecf_term" = 1 ]; then
+            # MPI already refreshed the job and its requeue flag after cleanup.
             set +x
             ecf_slurm_record || :
+            unset ecf_record
             set -x
+        fi
+        if [ "$ecf_slurm" = 1 ] && [ "$ecf_term" = 1 ]; then
             if [ "$ecf_requeue" != 0 ]; then
                 echo "ecFlow abort deferred: requeue=$ecf_requeue task=$ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
                 exit "$ecf_rc"

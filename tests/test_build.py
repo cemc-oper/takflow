@@ -160,8 +160,9 @@ def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
     with application(resources, use_public_resources=True).prepare(data(output, workload=workload)) as ctx:
         build(ctx)
     text = (output / "jobs/on/task.ecf").read_text()
-    enabled = kind in ("serial", "manual_requeue")
+    enabled = kind in ("serial", "parallel", "manual_requeue")
     assert "\0" not in text
+    assert text.count("slurm_mpi.h") == int(kind == "parallel")
     assert text.count("slurm_requeue.h") == int(enabled)
     assert text.count("%include <common/invoke-%ORVIX_SCHEDULER:slurm%.h>") == 2 * enabled
     assert text.count("%include <common/wait-%ORVIX_SCHEDULER:slurm%.h>") == 2 * enabled

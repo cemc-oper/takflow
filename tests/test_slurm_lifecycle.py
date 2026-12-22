@@ -54,7 +54,7 @@ echo "$1" >> callbacks
 [ "$*" = "show job 17 -o" ] || exit 3
 if [ -e changed ]; then EFFECTIVE=$UPDATED; fi
 [ "$EFFECTIVE" != unknown ] || exit 2
-echo "JobId=${JOB_ID-17} Requeue=$EFFECTIVE Restarts=${RESTARTS-1} Command=${SCRIPT-$EXPECTED_JOB.submit}"
+echo "JobId=${JOB_ID-17} JobState=${JOB_STATE-RUNNING} Requeue=$EFFECTIVE Restarts=${RESTARTS-1} Command=${SCRIPT-$EXPECTED_JOB.submit}"
 """)
     scheduler.chmod(0o700)
     env = {

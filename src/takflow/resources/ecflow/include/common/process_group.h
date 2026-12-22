@@ -1,7 +1,7 @@
 # =============================================================================
 # BEGIN include takflow:ecflow/include/common/process_group.h
 # =============================================================================
-# 仅用于 Linux 串行作业。让父 Shell 可以在 wait 期间响应信号。
+# Linux 业务进程组。让父 Shell 可以在 wait 期间响应信号。
 ecf_prepare_group() {
     : "${ecf_managed:?requires the TakFlow ecFlow head}"
     ecf_child=
@@ -61,6 +61,12 @@ ecf_stop_group() {
     ecf_deadline=$((ecf_now + 16))
     ecf_abort_seconds=8
     [ -n "$ecf_child" ] || return 0
+    if [ "${ecf_mpi_owner:-}" = "$$" ] && [ "$ecf_slurm" = 1 ] && [ "$ecf_term" = 1 ]; then
+        set +x
+        ecf_mpi_term || echo "cannot forward TERM to Slurm job $ECF_RID" >&2
+        unset ecf_record
+        set -x
+    fi
     if ecf_group_alive; then
         ecf_signal_group TERM || return 1
         # Keep room for the abort callback inside Slurm's KillWait.
@@ -95,6 +101,15 @@ ecf_release_group() {
         exit 1
     fi
     ecf_child=
+    if [ "${ecf_mpi_owner:-}" = "$$" ] && [ "$ecf_slurm" = 1 ]; then
+        # A successful launcher may be followed by a short Slurm teardown.
+        # Some valid branches (e.g. equal grids) never launch MPI at all.
+        if ! ecf_mpi_wait success; then
+            ecf_phase=unconfirmed
+            echo "ecFlow complete deferred: cannot confirm MPI exit for $ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
+            exit 1
+        fi
+    fi
 }
 # =============================================================================
 # END include takflow:ecflow/include/common/process_group.h

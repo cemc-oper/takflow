@@ -9,6 +9,7 @@ from pathlib import Path
 _HEAD = re.compile(r"^%include <common/head\.h>$", re.MULTILINE)
 _TAIL = re.compile(r"^%include <common/tail\.h>$", re.MULTILINE)
 _REQUEUE = "%include <common/slurm_requeue.h>"
+_MPI = "%include <common/slurm_mpi.h>"
 _CALL = re.compile(r"\0takflow:call:(\d+)\0")
 
 
@@ -48,15 +49,21 @@ class SlurmLifecycle:
         heads = list(_HEAD.finditer(text))
         tails = list(_TAIL.finditer(text))
         managed = (
-            self.resources == [("slurm", "serial")]
+            self.resources in ([("slurm", "serial")], [("slurm", "parallel")])
             and len(heads) == 1 and tails
             and "#ORVIX scheduler=slurm" in text[:heads[0].start()].splitlines()
             and heads[0].end() < text.find("\0takflow:call:")
             and text.rfind("\0takflow:call:") < tails[-1].start()
         )
-        if managed and _REQUEUE not in text[:heads[0].start()].splitlines():
-            guard = f'if [ "%ORVIX_SCHEDULER:slurm%" = slurm ]; then\n{_REQUEUE}\nfi\n'
-            text = text[:heads[0].start()] + guard + text[heads[0].start():]
+        if managed:
+            before, after = text[:heads[0].start()], text[heads[0].start():]
+            required = [_REQUEUE]
+            if self.resources[0][1] == "parallel":
+                required.append(_MPI)
+            missing = [line for line in required if line not in before.splitlines()]
+            if missing:
+                guard = ['if [ "%ORVIX_SCHEDULER:slurm%" = slurm ]; then', *missing, "fi"]
+                text = before + "\n".join(guard) + "\n" + after
 
         def expand(match: re.Match[str]) -> str:
             command = self.calls[int(match[1])]
