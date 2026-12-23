@@ -112,6 +112,8 @@ REQUIRED = {
         "test_native_ecflow_executes_business_invocation[external]",
         "test_native_serial_group_wait[inline]",
         "test_native_serial_group_wait[external]",
+        *(f"test_native_shared_orvix_job[{scheduler}-{kind}-{mode}]"
+          for scheduler in ("slurm", "donau") for kind in ("serial", "parallel") for mode in ("inline", "external")),
         "test_native_bash_delivers_signals_during_invocation_and_wait[inline]",
         "test_native_bash_delivers_signals_during_invocation_and_wait[external]",
         "test_native_rebuild_reads_public_head_after_component_override_is_removed",

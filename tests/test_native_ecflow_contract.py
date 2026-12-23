@@ -834,3 +834,76 @@ before=$-
                     proc.kill()
         calls = [line for line in log.read_text().splitlines() if line.startswith("--")]
         assert calls == ["--init", "--abort" if expected else "--complete"], log.read_text()
+
+
+def _mixed_orvix_jobs(tmp_path, mode, kind, scheduler):
+    """Build once, then let native ecFlow expand the same file for both tasks."""
+    from takflow.build import build
+    from test_build import application, data, put
+
+    source, output = tmp_path / "source", tmp_path / "workflow"
+    script = output / "jobs/on/shared.ecf"
+    put(source, "config/config.sh.j2", "# domain config\n")
+    put(source, "scripts/on/skip.sh", "#!/bin/bash\nexit 0\n")
+    put(source, "scripts/on/work.sh", """#!/bin/bash
+set -eu
+read -r line
+[[ $line == input ]]
+echo "$BASHPID" > worker
+case "$MODE" in
+    fail) exit 7 ;;
+    errexit) false ;;
+    stop) exec sleep 20 ;;
+esac
+echo finished
+""")
+    put(source, "jobs/on/shared.sh.j2", """#!/bin/bash
+{{ render_orvix_resource_block(job_type="KIND", time="02:00") }}
+%include <common/head.h>
+%include <config.h>
+if [[ $MONITOR == on ]]; then set -m; fi
+before=$-
+{{ invoke_script("scripts/on/skip.sh") }}
+{{ invoke_script("scripts/on/work.sh") }}
+[[ $before == "$-" ]]
+echo after-work
+%include <common/tail.h>
+""".replace("KIND", kind))
+
+    def suite_builder(config, engine):
+        suite = engine.Suite(config.workflow_name)
+        suite.add_variables({"ECF_HOME": str(tmp_path / "jobs"), "ECF_FILES": str(script.parent),
+                             "ECF_INCLUDE": f"{output}/ecflow/include:{output}/config",
+                             "ECF_SCRIPT_CMD": "cat " + shlex.quote(str(script))})
+        set_runtime(suite, config.workload, engine)
+        suite.add_family("batch").add_task("shared")
+        host = suite.add_family("host")
+        host.add_variable("ORVIX_SCHEDULER", "local")
+        host.add_task("shared")
+        return suite
+
+    app = application(source, suite_builder=suite_builder, use_public_resources=True)
+    workload = {"workload_type": "slurm", "project": "test", "scheduler": scheduler}
+    with app.prepare(data(output, invoke=mode, machine_name=None, workload=workload)) as context:
+        definition = ecflow.Defs(str(build(context).workflow_output))
+    return definition, script
+
+
+@pytest.mark.parametrize("mode", ["inline", "external"])
+@pytest.mark.parametrize("kind", ["serial", "parallel"])
+@pytest.mark.parametrize("scheduler", ["slurm", "donau"])
+def test_native_shared_orvix_job(tmp_path, mode, kind, scheduler):
+    definition, script = _mixed_orvix_jobs(tmp_path, mode, kind, scheduler)
+    original = script.read_bytes()
+    control = ecflow.JobCreationCtrl()
+    control.set_dir_for_job_creation(str(tmp_path / "jobs"))
+    definition.check_job_creation(control)
+    assert not control.get_error_msg(), control.get_error_msg()
+    assert script.read_bytes() == original
+    for family, selected in (("batch", scheduler), ("host", "local")):
+        task = definition.find_abs_node(f"/test_workflow/{family}/shared")
+        job, = (tmp_path / "jobs").rglob(f"{family}/shared.job0")
+        assert task.find_parent_variable_sub_value("ECF_SCRIPT_CMD") == "cat " + shlex.quote(str(script))
+        submit = task.find_parent_variable_sub_value("ECF_JOB_CMD")
+        assert_command_argv(submit, "orvix", "submit", "--scheduler", selected, job)
+        subprocess.run(["bash", "-n", job], check=True)
