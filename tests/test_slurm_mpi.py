@@ -6,7 +6,7 @@ import pytest
 from test_slurm_lifecycle import run_job
 
 
-def parallel(tmp_path, *, shell="bash", finish='kill -TERM "$$"', **env):
+def parallel(tmp_path, *, finish='kill -TERM "$$"', **env):
     for name, script in {
         "squeue": r"""
 [ "$*" = '--steps --jobs=17 --noheader --format=%i' ] || exit 9
@@ -63,15 +63,14 @@ sleep() { tick=$((tick + 1)); }
         finish,
     ])
     settings = dict(LIVE="idle", HISTORY="ended")
-    result, calls = run_job(tmp_path, shell=shell, body=body, **(settings | env))
+    result, calls = run_job(tmp_path, body=body, **(settings | env))
     sent = tmp_path / "sent"
     return result, calls, sent.read_text().splitlines() if sent.exists() else []
 
 
-@pytest.mark.parametrize("shell", ["bash", "ksh93"])
 @pytest.mark.parametrize("live", ["idle", "delayed", "repeat"])
-def test_mpi_term_signals_whole_job_once_then_waits_for_remote_exit(tmp_path, shell, live):
-    result, calls, sent = parallel(tmp_path, shell=shell, LIVE=live, HISTORY="delayed")
+def test_mpi_term_signals_whole_job_once_then_waits_for_remote_exit(tmp_path, live):
+    result, calls, sent = parallel(tmp_path, LIVE=live, HISTORY="delayed")
     assert result.returncode == 143
     assert b"Slurm MPI stopped" in result.stderr
     assert calls == ["--init=17", "--abort=trap"]
@@ -115,7 +114,6 @@ def test_mpi_nonzero_status_survives_accounting_lag(tmp_path):
     assert calls == ["--init=17", "--abort=trap"] and not sent
 
 
-@pytest.mark.parametrize("shell", ["bash", "ksh93"])
 @pytest.mark.parametrize("change", [
     {"TRACKER": "proctrack/pgid"},
     {"TRACKER": "proctrack/linuxproc"},
@@ -123,8 +121,8 @@ def test_mpi_nonzero_status_survives_accounting_lag(tmp_path):
     {"TRACKER": "proctrack/cgroup\nProctrackType = proctrack/cgroup"},
     {"CONFIG_RC": "1"},
 ])
-def test_mpi_end_record_alone_cannot_prove_rank_exit(tmp_path, shell, change):
-    result, calls, sent = parallel(tmp_path, shell=shell, **change)
+def test_mpi_end_record_alone_cannot_prove_rank_exit(tmp_path, change):
+    result, calls, sent = parallel(tmp_path, **change)
     assert result.returncode == 143
     assert b"cannot verify Slurm MPI tracking" in result.stderr
     assert b"cannot confirm MPI exit" in result.stderr

@@ -118,14 +118,6 @@ def _script_template_helpers(
             if args:
                 invocation += f" {arguments}"
         if inline or workflow == "ecflow":
-            if workflow in ("ecflow", "takler"):
-                invocation = (
-                    "# Give ksh93 a real subshell so the parent can handle signals.\n"
-                    "case ${KSH_VERSION:-} in\n"
-                    "    *93*) trap : 0; trap - 0 ;;\n"
-                    "esac\n"
-                    + invocation
-                )
             if process_group is None and (lifecycle := context.get("_slurm_lifecycle")):
                 return lifecycle.invocation(invocation)
             if process_group and workflow == "ecflow":
@@ -136,7 +128,7 @@ def _script_template_helpers(
                     f"(\n:\nset +m\n{invocation}\n) &\n"
                     'ecf_register_group "$!"\n'
                     # The OR list belongs on wait, never on the business invocation.
-                    'wait "$ecf_child" || ( exit $? )\n'
+                    'wait "$ecf_child" || exit "$?"\n'
                     "ecf_release_group\n"
                 )
             # A comment-only marker task still needs a command inside (...).

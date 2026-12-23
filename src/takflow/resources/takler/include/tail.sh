@@ -2,8 +2,7 @@
 # BEGIN include takflow:takler/include/tail.sh
 # =============================================================================
 # 等待后台进程并向 takler 报告作业完成。
-# Let ksh93 run a pending signal trap before errexit acts on wait.
-wait || exit $?
+wait || exit "$?"
 takler_phase=complete
 takler_client complete
 trap - 0

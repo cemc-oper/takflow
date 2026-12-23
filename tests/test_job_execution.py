@@ -2,7 +2,6 @@
 
 import os
 import shlex
-import shutil
 import subprocess
 
 import pytest
@@ -32,7 +31,7 @@ def render(tmp_path, body, mode, *, workflow="ecflow", template=None, script_pat
     return (output / f"jobs/task.{suffix}").read_text(), output
 
 
-def execute(tmp_path, shell, rendered, output, *, expected_status=0):
+def execute(tmp_path, rendered, output, *, expected_status=0):
     # These fixtures contain only nopp/end directives, not includes or variables.
     body = "\n".join(
         line for line in rendered.splitlines() if line not in ("%nopp", "%end")
@@ -55,7 +54,7 @@ exit 0
 """
     log = tmp_path / "callbacks"
     result = subprocess.run(
-        [shell], input=wrapper, text=True, capture_output=True, timeout=10,
+        ["bash"], input=wrapper, text=True, capture_output=True, timeout=10,
         cwd=tmp_path,
         env={**os.environ, "OUTPUT_REPO_BASE": str(output), "CALLBACK_LOG": str(log)},
     )
@@ -63,16 +62,9 @@ exit 0
     return result, log.read_text().splitlines()
 
 
-@pytest.fixture(params=["bash", "ksh"])
-def shell(request):
-    executable = shutil.which(request.param)
-    if executable is None:
-        pytest.skip(f"{request.param} is not installed")
-    return executable
-
-
 @pytest.mark.parametrize("mode", ["inline", "external"])
 @pytest.mark.parametrize("body,rc", [
+    ("", 0),
     ("exit 0", 0),
     ("exit 1", 1),
     ("exit 7", 7),
@@ -83,23 +75,32 @@ def shell(request):
     ("set +e\nfalse\nexit 0", 0),
     ("parent_value=changed\ncd /\nexit 0", 0),
 ])
-def test_ecflow_callbacks(tmp_path, shell, mode, body, rc):
+def test_ecflow_callbacks(tmp_path, mode, body, rc):
     rendered, output = render(tmp_path, body, mode)
-    result, calls = execute(tmp_path, shell, rendered, output, expected_status=rc)
+    result, calls = execute(tmp_path, rendered, output, expected_status=rc)
     assert calls == ["--init=test", "--complete" if rc == 0 else "--abort=trap"]
     assert "should-not-run" not in result.stdout
 
 
-def test_inline_inherits_errexit(tmp_path, shell):
+@pytest.mark.parametrize("body,rc", [("return 0", 2), ("local hidden", 1)])
+def test_inline_is_a_subshell_not_a_function(tmp_path, body, rc):
+    rendered, output = render(tmp_path, body, "inline")
+    assert "KSH_VERSION" not in rendered
+    result, calls = execute(tmp_path, rendered, output, expected_status=rc)
+    assert calls == ["--init=test", "--abort=trap"]
+    assert body.split()[0] in result.stderr
+
+
+def test_inline_inherits_errexit(tmp_path):
     rendered, output = render(tmp_path, "false\necho should-not-run", "inline")
-    result, calls = execute(tmp_path, shell, rendered, output, expected_status=1)
+    result, calls = execute(tmp_path, rendered, output, expected_status=1)
     assert calls == ["--init=test", "--abort=trap"]
     assert "should-not-run" not in result.stdout
 
 
 @pytest.mark.parametrize("mode", ["inline", "external"])
 @pytest.mark.parametrize("rc", [0, 7])
-def test_multiple_calls_continue_only_after_success(tmp_path, shell, mode, rc):
+def test_multiple_calls_continue_only_after_success(tmp_path, mode, rc):
     template = """{{ invoke_script('scripts/business.sh', 'first') }}
 {{ invoke_script('scripts/business.sh', 'second') }}"""
     body = f'echo "business:$1"\nexit {rc}'
@@ -107,7 +108,7 @@ def test_multiple_calls_continue_only_after_success(tmp_path, shell, mode, rc):
     count = 2 if mode == "inline" else 0
     assert rendered.count("# BEGIN script [build] output:scripts/business.sh\n") == count
     assert rendered.count("# END script [build] output:scripts/business.sh\n") == count
-    result, calls = execute(tmp_path, shell, rendered, output, expected_status=rc)
+    result, calls = execute(tmp_path, rendered, output, expected_status=rc)
     assert result.stdout.splitlines() == (
         ["business:first", "business:second"] if rc == 0 else ["business:first"]
     )
@@ -115,12 +116,12 @@ def test_multiple_calls_continue_only_after_success(tmp_path, shell, mode, rc):
 
 
 @pytest.mark.parametrize("mode", ["inline", "external"])
-def test_arguments_are_literal_and_do_not_change_parent(tmp_path, shell, mode):
+def test_arguments_are_literal_and_do_not_change_parent(tmp_path, mode):
     script = 'scripts/business "step".sh'
     argument = "space ' quote; $(touch UNEXPECTED)"
     template = f"{{{{ invoke_script({script!r}, {argument!r}) }}}}"
     rendered, output = render(tmp_path, 'printf "%s\\n" "$1"', mode, template=template, script_path=script)
-    result, calls = execute(tmp_path, shell, rendered, output)
+    result, calls = execute(tmp_path, rendered, output)
     assert result.stdout.strip() == argument
     assert not (tmp_path / "UNEXPECTED").exists()
     assert calls == ["--init=test", "--complete"]
@@ -136,14 +137,14 @@ def test_external_script_path_is_one_argument_in_legacy_renderer(tmp_path, workf
     assert result.stdout == "business\n"
 
 
-def test_include_raw_keeps_same_shell_semantics(tmp_path, shell):
+def test_include_raw_keeps_same_shell_semantics(tmp_path):
     template = "{{ include_raw('scripts/business.sh') }}\ntest \"$loaded\" = yes"
     payload = "cat <<'PAYLOAD'\n# literal payload\n{{ not_jinja }}\nPAYLOAD\nloaded=yes"
     rendered, output = render(tmp_path, payload, "inline", template=template)
     assert "# BEGIN include [build] output:scripts/business.sh\n" in rendered
     assert "# END include [build] output:scripts/business.sh\n" in rendered
     assert payload in rendered
-    result, calls = execute(tmp_path, shell, rendered, output)
+    result, calls = execute(tmp_path, rendered, output)
     assert result.stdout == "# literal payload\n{{ not_jinja }}\n"
     assert calls == ["--init=test", "--complete"]
 
@@ -270,7 +271,7 @@ def test_process_group_remains_explicit_outside_public_slurm_jobs(tmp_path):
             assert "process_group.h" not in default
             if workflow == "ecflow":
                 assert "%include <common/process_group.h>" in rendered
-                assert 'wait "$ecf_child" || ( exit $? )' in rendered
+                assert 'wait "$ecf_child" || exit "$?"' in rendered
             else:
                 assert rendered == default
 

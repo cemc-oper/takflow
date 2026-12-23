@@ -62,7 +62,7 @@ init、complete 和 abort：业务返回 0 后继续执行下一步，业务返�
 Local 和 Donau 仍在前台调用业务。单独维护头尾、动态选择头尾、仅使用原生 include
 或未调用脚本的模板由应用负责生命周期。显式 `process_group=false` 可关闭该次调用的管理，
 旧模板的 `process_group=true` 保留原有的逐次启用行为。
-该选项需要 Bash 或 ksh93、Linux procfs、支持小数秒的 `sleep` 和 GNU `timeout`。
+该选项需要 Bash、Linux procfs、支持小数秒的 `sleep` 和 GNU `timeout`。
 父 Shell 仍等待业务结果。收到终止信号后，它向本次创建的本地进程组转发 TERM。
 约 4 秒后仍有进程存活时发送 KILL，再观察约 2 秒。确认业务组退出并回收子进程后，
 父 Shell 才上报 abort。清理和回调共用约 16 秒的预算，部署时需核对调度器的宽限期。

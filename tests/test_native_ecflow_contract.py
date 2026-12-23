@@ -1,4 +1,4 @@
-"""Native ecFlow parsing, job preprocessing and local Bash and Ksh93 execution.
+"""Native ecFlow parsing, job preprocessing and local Bash execution.
 
 The dedicated native contract gate must provide ecFlow and reject all skips.
 Ordinary source tests may run without this optional system dependency.
@@ -233,22 +233,19 @@ set -- owner
 
 
 @pytest.mark.parametrize("mode", ["inline", "external"])
-def test_native_ksh93_delivers_signals_during_invocation_and_wait(tmp_path, mode):
+def test_native_bash_delivers_signals_during_invocation_and_wait(tmp_path, mode):
     from takflow.build import build
     from test_build import application, data, put
 
-    ksh = shutil.which("ksh93")
-    if not ksh or not Path("/proc/self/wchan").is_file():
-        pytest.skip("requires ksh93 and Linux procfs to signal a job blocked in wait")
-    version = subprocess.check_output([ksh, "-c", 'echo "$KSH_VERSION"'], text=True)
-    assert " 93" in version, f"expected ksh93, found {version.strip()}"
+    if not Path("/proc/self/wchan").is_file():
+        pytest.skip("requires Linux procfs to signal a job blocked in wait")
     source, output = tmp_path / "source", tmp_path / "workflow output"
     put(source, "config/config.sh.j2", "# domain config\n")
     put(source, "scripts/on/model.sh", """#!/bin/sh
 if [ "$POSITION" = foreground ]; then hold_step; fi
 if [ "$POSITION" = error ]; then exit 7; fi
 """)
-    put(source, "jobs/on/run.sh.j2", """#!/usr/bin/env ksh93
+    put(source, "jobs/on/run.sh.j2", """#!/usr/bin/env bash
 %include <common/head.h>
 %include <config.h>
 if [ "$POSITION" = error ]; then hold_step & fi
@@ -284,7 +281,7 @@ while [ ! -f "$RELEASE" ]; do sleep 0.02; done
         env = {**os.environ, "PATH": f"{client.parent}:{os.environ['PATH']}",
                "POSITION": position, "RELEASE": str(release)}
         with log.open("w") as stream, subprocess.Popen(
-            [ksh, job], env=env, stdout=stream, stderr=subprocess.STDOUT,
+            ["bash", job], env=env, stdout=stream, stderr=subprocess.STDOUT,
         ) as process:
             try:
                 # For each wait, observe the sleeping parent after it entered the relevant path.
@@ -300,7 +297,7 @@ while [ ! -f "$RELEASE" ]; do sleep 0.02; done
                             break
                     time.sleep(0.01)
                 else:
-                    pytest.fail(f"ksh93 did not reach {position}")
+                    pytest.fail(f"Bash did not reach {position}")
                 process.send_signal(signal.SIGTERM)
                 release.touch()
                 assert process.wait(timeout=10) == (7 if position == "error" else 143)
@@ -753,15 +750,11 @@ def test_native_orvix_placeholders_follow_task_and_family_edits(tmp_path):
     check("invalid", None)
 
 
-@pytest.mark.parametrize("shell", ["bash", "ksh93"])
 @pytest.mark.parametrize("mode", ["inline", "external"])
-def test_native_serial_group_wait(tmp_path, shell, mode):
+def test_native_serial_group_wait(tmp_path, mode):
     from takflow.build import build
     from test_build import application, data, put
 
-    executable = shutil.which(shell)
-    if not executable:
-        pytest.skip(f"{shell} is not available")
     source, output = tmp_path / "source", tmp_path / "workflow"
     put(source, "config/config.sh.j2", "# domain config\n")
     put(source, "scripts/on/once.sh", "#!/bin/sh\ncd /\nexit 0\n")
@@ -823,7 +816,7 @@ before=$-
             job.write_text(first + 'kill -TERM "$$"\n' + register + last)
         log = tmp_path / f"{position}-{monitor}.log"
         with log.open("w") as stream, subprocess.Popen(
-            [executable, job], env=dict(env, MODE=position, MONITOR=monitor),
+            ["bash", job], env=dict(env, MODE=position, MONITOR=monitor),
             stdin=subprocess.PIPE, stdout=stream, stderr=subprocess.STDOUT, text=True,
             start_new_session=True,
         ) as proc:

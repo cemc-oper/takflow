@@ -51,7 +51,7 @@ ORVIX_BIN=/path/to/orvix pytest tests/test_conformance.py
 | `test` | Python 3.10/3.11/3.12/3.13；消费本仓库 uv.lock 安装 takflow 与 dev 依赖，不安装 takler/ecFlow | 导入时确认两个可选引擎均不存在，运行完整测试。必测入口覆盖公共配置、jobspec、serializer、标准 CLI／管线、有效配置／扩展组合、可选输入、失败恢复及 Bash 外部脚本的字面路径与参数 |
 | `conformance` | `spec/jobspec/ORVIX_VERSION` 的完整 commit，使用该源码的 go.mod；Python 依赖消费框架 uv.lock | 核对固定副本、脚本清单、资源模型渲染和三个后端的预期输出，逐行比较三种 requeue 策略下的 ORVIX 转换与原生 Slurm 头。缺少 binary、用例、实际执行或发生漂移均失败 |
 | `takler` | `spec/takler/TAKLER_VERSION` 的完整 commit、该修订自身 uv.lock、Python 3.13 及 conformance job 的 orvix artifact | 核对父级资源调整、标准构建、定义加载、原生 job 创建、inline／external 的 Bash 执行，以及本地 direct 执行、拒绝串行／并行直接 Slurm。连续两次 attempt 用命令替身核对 ORVIX 提交、元数据取消参数和父级 scheduler。公共头尾用例核对当前 attempt 的身份和退出码 |
-| `native-ecflow` | Ubuntu 24.04 的 `python3-ecflow=5.12.0-1build3`、系统 Python 3.12 和 `ksh93u+m` | 原生用例覆盖空赋值和继承恢复、同一任务两次 try 的 ORVIX、历史 Slurm 命令参数与本地直接执行、三态 requeue、定义读取、job 展开、缺 include、同目录撤下组件覆盖、ORVIX 资源继承、machine 更新、inline／external 的 Bash 调用，以及 Ksh93 前台调用和两处 wait 收到 SIGTERM 的处理 |
+| `native-ecflow` | Ubuntu 24.04 的 `python3-ecflow=5.12.0-1build3`、系统 Python 3.12 和 Bash | 原生用例覆盖空赋值和继承恢复、同一任务两次 try 的 ORVIX、历史 Slurm 命令参数与本地直接执行、禁用 Slurm 自动重排、定义读取、job 展开、缺 include、同目录撤下组件覆盖、ORVIX 资源继承、machine 更新、inline／external 的 Bash 调用，以及前台调用和两处 wait 收到 SIGTERM 的处理 |
 | `build` | 从 sdist 构建 wheel，隔离环境安装 wheel 与 toyflow | 三个冒烟脚本检查公共API/包数据、标准CLI及toyflow生成；必须来自当前site-packages，拒绝editable或PYTHONPATH源码遮蔽 |
 
 orvix artifact 仅在 vendor 和严格对拍通过后上传；takler job 依赖其成功，下载后核对 pin、SHA-256 并恢复执行权限。没有改用当前 runtime 工作树或浮动 main。升级 pin 必须在权威仓库修复并验收合同，框架不增加一套模拟 runtime 来取得通过。
@@ -104,7 +104,7 @@ cd /tmp
 /tmp/takflow-wheel-smoke/bin/python /path/to/takflow/scripts/smoke_toyflow_wheel.py
 ```
 
-native 包需要匹配的 Python ABI 和 Ubuntu build，CI 升级版本时需重新验证。原生门禁先通过 `check_job_creation()` 创建 `.job0`，再用 Bash 验业务调用，用 Ksh93 验信号与等待。替身客户端记录回调顺序，测试核对作业进程退出码。真实服务回调、调度提交及业务 modules／MPI、资料和 C3／C4 资格由对应消费者及现场验收负责。takler 的 submit／kill 命令和 `orvix generate` 各自验证命令或转换结果。
+native 包需要匹配的 Python ABI 和 Ubuntu build，CI 升级版本时需重新验证。原生门禁先通过 `check_job_creation()` 创建 `.job0`，再用 Bash 验证业务调用、信号与等待。替身客户端记录回调顺序，测试核对作业进程退出码。真实服务回调、调度提交及业务 modules／MPI、资料和 C3／C4 资格由对应消费者及现场验收负责。takler 的 submit／kill 命令和 `orvix generate` 各自验证命令或转换结果。
 
 ## 同步 vendor 副本
 
