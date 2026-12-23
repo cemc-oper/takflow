@@ -2,6 +2,11 @@
 
 ## UI Kill
 
+标准 ecFlow + Orvix 定义按[当前任务的调度器](carriers.md)选择取消命令。
+先从本次 `.info.yaml` 确认调度器和实际作业号。请求受理时作业可能仍在清理，连续点击不能补发丢失的回调。
+
+### Slurm
+
 对[通过 Orvix 提交到 Slurm 的串行与并行作业](carriers.md)，ecFlow 服务进程默认从生成目录运行
 `utils/orvix_ecflow_kill.sh`，提交仍使用原有的 `orvix submit`。
 更新后请重新构建并加载定义。保留原提交用户的私有运行目录和对应的
@@ -35,7 +40,25 @@ UI 请求返回只表示服务器已接收请求。可以在 UI 读取 Kill 输�
 这条记录只说明发生了强制状态变更。Kill 脚本不会按任务路径删除记录，以免误删其他尝试的证据。
 若出现子命令调用或发现已分配节点，请重新核对作业号、尝试序号和调度记录。
 
-## 作业已离队，任务仍为 active 或 submitted
+### Local 和 Donau
+
+两条路径都直接调用 `orvix kill "%ECF_JOB%.info.yaml"`。运行中由公共 Bash 脚本
+先清理本机业务组再回调。SC5 的 Donau 取消和墙钟超时实测收到 INT，Local 取消收到 TERM。
+其他站点能否回调取决于包装脚本收到的信号和清理时间。
+
+| 现象 | 核查办法 |
+| --- | --- |
+| Local 进程结束后 Orvix 显示 COMPLETED | 查提交主机、原 PID、业务退出码和 ecFlow 服务端事件。报错和取消也可能显示 COMPLETED。 |
+| Donau 已取消，ecFlow 仍为 submitted | 按原作业号核对用户、提交时间、调度历史和分配记录。SC5 排队取消时 Orvix 返回 CANCELLED 和 `started=null`，未收到 init，保留 submitted。 |
+| 作业离队，ecFlow 仍为 active | 查原始日志、回调记录、各节点的进程及文件占用。Donau 的 `ECF_RID` 是包装脚本 PID，查询调度器请用 `.info.yaml` 中的作业号。 |
+
+**需要人工处理时**，先阻止同一路径并发重置或再次提交。确认当前任务路径和 `ECF_TRYNO`
+仍对应原作业，核对是否收到过 init、abort 或 complete。排队作业还要有从未启动的独立证据。
+确认已取消或异常结束、原业务全部停止且仍须修正状态后，由值班人员按站点流程将该次任务设为 aborted，
+随后检查是否有重试。尝试已变化、已到终态或证据不足时保留现状。
+这两个后端都不自动 force，也不适用下面的 Slurm 核验工具。
+
+## Slurm 作业已离队，任务仍为 active 或 submitted
 
 先对照 ecFlow 服务端的当前状态、`ECF_TRYNO`、`ECF_RID`、原作业的 Kill 输出和 Slurm 记录。
 当尝试序号或作业号已经变化时，停止处理旧请求。若有多次 Kill，`attempt-locked` 表示已有请求持锁，

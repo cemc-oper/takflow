@@ -96,7 +96,7 @@ set_resource_variables(task, TaskResource(time="00:40:00"))
 
 以上 task 只固定墙钟。需要固定与父节点相同的队列或规模时，也在本级显式声明。已有混合队列应用使用的 `set_runtime(node, workload, engine, task_resource)` 保留按 parallel 选择默认并行队列的行为。载体切换由不带 task_resource 的 `set_runtime` 调用声明。
 
-ecFlow 在声明资源的 suite、family 或 task 上写入标量。常用变量有 `QUEUE`、`WCKEY`、`APPLICATION`、`NODES`、`TASKS_PER_NODE`、`WALLTIME`、`MEMORY`、`JOB_NAME`、`JOB_OUTPUT` 和 `JOB_ERROR`。ORVIX 的提交命令另外读取 `ORVIX_SCHEDULER` 来选择实际调度器。
+ecFlow 在声明资源的 suite、family 或 task 上写入标量。常用变量有 `QUEUE`、`WCKEY`、`APPLICATION`、`NODES`、`TASKS_PER_NODE`、`WALLTIME`、`MEMORY`、`JOB_NAME`、`JOB_OUTPUT` 和 `JOB_ERROR`。使用 Orvix 的 ecFlow 模板在创建 job 时展开 `ORVIX_SCHEDULER`，例如 `#ORVIX scheduler=%ORVIX_SCHEDULER:slurm%`。调度器可在子节点覆盖，`QUEUE` 只表示队列。提交和 Kill 的分流见[资源载体与调度器对接](carriers.md)。
 
 创建作业时，ecFlow 从 task 向上查找标量，再采用模板回退，例如 `%WALLTIME:06:00:00%`。
 使用 Orvix 时，允许忽略空值的资源在没有模板默认值时使用空回退，例如 `#ORVIX memory=%MEMORY:%`。

@@ -67,19 +67,26 @@ flush + fsync 后用 `os.replace` 原子替换。分步生成、失败构建都�
    `ECF_TRIES`。确认提交脚本只有一条 `#SBATCH --no-requeue`。运行中的业务由作业回调。
    在 ecFlow 服务用户环境检查[排队取消所需的 Orvix 与 Bash](reconcile.md)。
 3. **重新构建。** 用干净源码打包框架和应用，避免旧 `build/lib` 把已删除的文件带入 wheel。
-   在新输出目录做一次完整构建，按目录发布 `ecflow/include`，保留其中由框架装配的
-   `takflow/`。检查 `generation_manifest.json` 的 `job_lifecycles`。应由框架管理的模板，
-   `header_layers` 的两项均为 `takflow`，`condition` 为 `ORVIX_SCHEDULER=slurm`。
-   若来源不符，检查应用资源层和未跟踪的旧头尾，确认有意覆盖的作业如何自行收尾。
-4. **检查后切换。** 在有原生 ecFlow 绑定的构建环境中，将 `OUTPUT_REPO_BASE` 指向本轮输出，
-   `TASK_PATH` 设为任务绝对路径。各选一项串行和并行任务运行下列命令。
+   在空目录完整构建。按目录发布 `ecflow/include`，保留公共 `common/head.h`、`common/tail.h`
+   和私有 `takflow/group.h`、`takflow/mpi.h`。新版已移除 `attempt.h` 和三个 `end-*.h`。
+   在旧目录上重建可能留下旧文件，清单校验只覆盖本轮登记的文件。
+4. **检查来源。** 查看 `generation_manifest.json` 的 `job_lifecycles`。使用公共头尾和 Orvix
+   的业务调用应有两项来源均为 `takflow` 的 `header_layers`，且 `condition` 从
+   `ORVIX_SCHEDULER=slurm` 变为 `always`。若为 `null`，根据 `reason` 检查调用和来源，
+   特别留意应用层未跟踪的同名头尾。有意覆盖的应用应验证自己的运行中终止处理。
+5. **检查后切换。** 在有原生 ecFlow 绑定的环境中，将 `OUTPUT_REPO_BASE` 指向本轮输出，
+   `TASK_PATH` 设为任务绝对路径。对实际使用的队列与 Local 各选代表任务，覆盖串行及并行类型。
 
 ```bash
 takflow check --manifest "$OUTPUT_REPO_BASE/generation_manifest.json" \
   --integrity --parse-definition --expand "$TASK_PATH"
 ```
 
-切换时让已有尝试继续使用原目录，保留原始 job、提交记录和日志。将定义、配置、作业、
+对照[调度器选择](carriers.md)，检查展开的资源头、提交和取消命令。使用默认取消命令时
+确认 `utils/orvix_ecflow_kill.sh` 与定义配套，即使默认调度器为 Local 或 Donau。
+应用还需验证本机和计算节点上的 Bash、Linux procfs、GNU timeout 及支持小数秒的 sleep。
+
+切换时让已有尝试继续使用原目录和原调度器，保留原始 job、提交记录和日志。将定义、配置、作业、
 完整 include、业务脚本和 `utils/` 作为一套交付，核对定义中的实际路径后再加载。
 需要回退时恢复上一套完整目录、对应定义和匹配的运行工具。单独替换头尾可能使旧作业引用
 已移除的片段。核验尚未结束的尝试时，使用[该次提交的原始记录](reconcile.md)。

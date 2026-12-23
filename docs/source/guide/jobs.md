@@ -60,10 +60,10 @@ init、complete 和 abort：业务返回 0 后继续执行下一步，业务返�
 让 `invoke_script()` 独占一行。把它放在 `if` 条件或 `&&`、`||` 的条件位置
 可能抑制脚本所依赖的 `set -e`。
 
-#### Slurm 作业的信号处理
+#### 三种 Orvix 调度器共用的等待方式
 
-在 Linux 上通过 Orvix 提交到 Slurm 的串行和并行 ecFlow 作业，使用公共资源头、公共 head 和 tail
-及 `invoke_script()` 时，TakFlow 默认启用独立进程组。无需在每个应用中重复声明。
+在 Linux 上用 ecFlow 和 Orvix 的串行或并行作业，只需写一次公共资源头、一对公共 head 和 tail，
+在两者之间调用 `invoke_script()`。下列模板可以同时服务于队列和 Local 任务。
 
 ```jinja
 {{ render_orvix_resource_block(job_type="serial", time="05:00", requeue=false) }}
@@ -72,28 +72,38 @@ init、complete 和 abort：业务返回 0 后继续执行下一步，业务返�
 %include <common/tail.h>
 ```
 
-将整个 `ecflow/include` 目录加入 `ECF_INCLUDE`。ecFlow 按任务继承的
-`ORVIX_SCHEDULER` 选择执行方式。Slurm 后台启动业务，登记子进程后用
-`wait "$ecf_child" || exit "$?"` 取得这次调用的退出码。Local 和 Donau 在前台执行。
-同一份作业的所有调用共用一套定义。移除旧模板中 `invoke_script()` 的 `process_group` 参数。
+将整个 `ecflow/include` 目录加入 `ECF_INCLUDE`。框架在公共 head 后引入私有的
+`takflow/group.h`，负责本机业务进程组。并行模板还会引入 `takflow/mpi.h`，
+仅在任务选择 Slurm 时执行。应用无需手写这些 include 或给 `invoke_script()` 传
+`process_group` 参数。调度器由[任务继承的变量](carriers.md)决定。
+
+**每次调用仍然同步执行。** Bash 直接等待前台程序时可能推迟处理信号。
+因此 Slurm、Donau 和 Local 的父 Bash 都用 `( … ) <&0 &` 保留标准输入并创建独立业务组，
+立即记录 `$!`，恢复原有的作业控制设置，再用 `wait "$ecf_child" || exit "$?"` 等这一组的直接子进程。
+外部脚本在子 Shell 内用 `exec` 启动。只有业务成功且进程组已退出，父作业才执行下一步。
+若只等直接子进程，嵌套脚本可能在 abort 后继续写文件。
 
 构建清单 `generation_manifest.json` 的 `job_lifecycles` 以生成的作业路径为键。
-`mode`、`calls`、`carrier`、`scheduler` 和 `job_type` 描述实际渲染的调用和资源。
-`header_layers` 记录头尾来源。`condition` 给出启用进程组管理的条件，未启用时查阅 `reason`。
-覆盖公共头尾会产生告警和 `application-resources` 记录。动态选择头尾、使用其他 include 或
-未调用脚本的模板由应用负责生命周期。公共头尾重复或顺序错误时，构建报告 `GEN_LIFECYCLE_CONFLICT`。
+`mode`、`calls`、`carrier`、`scheduler` 和 `job_type` 描述模板。实际调度器看展开的 job
+和本次提交的 `.info.yaml`。`header_layers` 记录头尾来源。`condition=always` 表示三个后端
+都管理本机业务组。值为 `null` 时，查 `reason`。例如，应用覆盖公共头尾会产生告警和
+`application-resources` 记录。自有头尾、动态 include 和没有业务调用的模板
+需由应用核实信号处理和回调。公共头尾重复或顺序错误时，构建报告 `GEN_LIFECYCLE_CONFLICT`。
+
+#### 失败和终止
 
 进程组管理需要 Bash、Linux procfs、支持小数秒的 `sleep` 和 GNU `timeout`。
-父 Shell 仍等待业务结果。收到终止信号后，它向本次创建的本地进程组转发 TERM。
+父 Bash 在等待期间收到可捕获的 INT 或 TERM 时，会向本次创建的本地进程组发送 TERM。
 约 4 秒后仍有进程存活时发送 KILL，再观察约 2 秒。确认业务组退出并回收子进程后，
 父 Shell 才上报 abort。清理和回调共用约 16 秒的预算，部署时需核对调度器的宽限期。
 组身份无法确认、清理超时或回调失败时，应核对调度器终态和 ecFlow 的当前尝试。
 
-脱离进程组的后台服务需要自行管理。Shell 和 Takler 工作流保留原有的调用方式。
+父进程被 SIGKILL 时无法回调。脱离进程组的服务和非 Slurm 的远端进程由应用自行核实。
+Shell 和 Takler 工作流保留原有的调用方式。
 
 #### MPI 作业的退出条件
 
-资源头指定 `job_type="parallel"` 时，框架会额外核验 Slurm 作业内的 MPI 进程是否已经退出。
+任务选择 Slurm 且资源头指定 `job_type="parallel"` 时，框架会额外核验作业内的 MPI 进程是否已经退出。
 适用范围是单个 Slurm 作业运行一次由 Slurm 管理的 MPI 程序。收到 TERM 后，父 Shell 核对
 作业号、重启次数和提交脚本路径。作业仍在 RUNNING 时，按整个作业号补发一次
 `scancel --signal=TERM "$SLURM_JOB_ID"`。命令不指定 step，也不对整个作业补发 KILL。
@@ -116,7 +126,8 @@ init、complete 和 abort：业务返回 0 后继续执行下一步，业务返�
 通过 ecFlow 提交到 Slurm 时，资源头固定关闭调度器重排。删除已有的 `requeue: true` 和
 `REQUEUE=true` 声明，使用 `ECF_TRIES` 控制尝试总数。正常启动只调用一次 init。
 若运行环境表明这是同一个 Slurm 作业的再次启动，公共头会在 init 和业务开始前退出。
-串行启动无需查询 Slurm 策略或 ecFlow 的认证变量。
+Slurm 分配内的 `ECF_RID` 使用作业号。Local 和 Donau 使用包装脚本的 PID，
+忽略环境中遗留的 Slurm 作业号和重启计数。Donau 作业号查本次提交的 `.info.yaml`。
 
 异常退出时先确认上一次业务已停止，再上报 abort。还有重试次数时，ecFlow 提交一个新 Job ID。
 UI Kill 确认取消并成功上报后停在 aborted。若回调丢失，请使用[终态核验入口](reconcile.md)。

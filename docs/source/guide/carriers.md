@@ -37,27 +37,51 @@ ecFlow 的两种载体使用相同的 `TaskResource` 输入。takler 的调度�
 - **ecFlow 历史 Slurm 载体**通过 `slsubmit6` 提交，使用 `slcancel4` 和本次作业的 `ECF_RID` 取消。
 - **本地任务**省略载体或选择 `direct` 时直接执行 job，选择 `orvix` 时通过 ORVIX 的 local 后端提交。
 
-目标调度器由 workload 的 `scheduler` 字段选择（`slurm` / `donau`），orvix 在提交时把
-`#ORVIX` 指令改写为对应的 `#SBATCH` / `#DSUB`。生成阶段不执行提交，也不验证目标调度器可用性。
+## 同一个 ecFlow 定义混用队列与 Local
 
-下级任务可继承提交和取消命令。队列、时限、内存和并行规模可以声明在 suite、
-family 或 task 上。ecFlow 向 Slurm 提交时固定关闭自动重排，重试由 ecFlow 控制。
-其他字段与回退规则见[作业资源描述](jobspec.md)。
+标准构建用 `set_runtime` 设置 suite 的提交命令、取消命令和默认调度器。
+队列的默认值来自 `workload.scheduler`，可选 `slurm` 或 `donau`。使用 Orvix 的
+Shell workload 默认选 `local`。只切换调度器时，在 family 或 task 上设置
+`ORVIX_SCHEDULER` 即可。下面的两个任务可以共用同一个 `shared.ecf`。
+
+```python
+set_runtime(suite, config.workload, engine)
+suite.add_family("batch").add_task("shared")
+host = suite.add_family("host")
+host.add_variable("ORVIX_SCHEDULER", "local")
+host.add_task("shared")
+```
+
+将两个任务的 `ECF_FILES` 指向能找到该文件的目录，或用相同的 `ECF_SCRIPT_CMD` 读取它。
+ecFlow 创建 job 时展开当前继承值。以 Slurm 为模板默认值的 `.ecf` 中会看到
+`#ORVIX scheduler=%ORVIX_SCHEDULER:slurm%`。核对实际 job 时，资源头、提交命令的
+`--scheduler` 和公共脚本中的 `ecf_backend` 应一致。
+
+| 当前任务的值 | 提交结果 | 标准构建的 UI Kill 路径 |
+| --- | --- | --- |
+| `slurm` | Orvix 生成 `#SBATCH` 指令，关闭自动重排 | Bash 脚本核验排队取消 |
+| `donau` | Orvix 生成 `#DSUB` 指令 | 直接执行 `orvix kill` |
+| `local` | Orvix 在本机运行 | 直接执行 `orvix kill` |
+
+`QUEUE` 只选队列。项目、账户、应用名、资源布局和业务启动命令仍需适配站点。
+框架不会将调用 Slurm 命令的业务脚本转换成 Donau 或 Local 程序。
+切换调度器前等原尝试结束。Kill 时 ecFlow 会再次展开节点变量，Orvix 用原
+`.info.yaml` 定位实际作业。若在 submitted 或 active 期间改动变量，可能选错补报路径。
+资源继承与模板回退见[作业资源描述](jobspec.md)。
 
 ## 串行和并行任务的排队取消
 
-`set_runtime` 在 ecFlow + Orvix + Slurm 下默认配置 `ECF_KILL_CMD`，与节点数和脚本类型无关。
-在加载新定义前，先按[部署说明](reconcile.md)检查 ecFlow 服务进程的执行环境。
-标准构建根据任务最终继承的命令，将 `utils/orvix_ecflow_kill.sh` 写入输出目录。
-ecFlow 通过 Bash 读取 Orvix TSV。确认原提交在排队期间被取消且仍为同一次 submitted 时才强制设为 aborted。
-切换为 Local 时用 `set_runtime` 同时切换调度器和命令。自定义 `ECF_KILL_CMD` 仍可覆盖继承值。
+标准构建的 `ECF_KILL_CMD` 用一条 Shell `case` 按上表分流。遇到未知值返回 2。
+只要有任务继承这条命令，就会发布 `utils/orvix_ecflow_kill.sh`，即使当前默认选 Local 或 Donau。
+Slurm 分支仅在确认原提交从未启动、排队取消生效且仍为同一次 submitted 时才强制设为 aborted。
+服务用户环境和其他后端的人工检查见[残留任务核验](reconcile.md)。
+
+自定义 `ECF_KILL_CMD` 仍可覆盖继承值。
 仅通过底层 `WorkflowEngine` 保存定义时，TakFlow 不发布运行文件，默认沿用直接取消命令。
 此时若显式调用 `set_reconciled_kill`，需自行发布该脚本并设置 `OUTPUT_REPO_BASE`。
 
-排队取消与运行中的信号处理可以分别核对。先查看任务实际继承的 `ECF_JOB_CMD`、
-`ORVIX_SCHEDULER` 和 `ECF_KILL_CMD`。标准的 Slurm 定义应直接调用 `orvix submit`，
-取消命令则通过 Bash 读取当前尝试的 `.info.yaml`。再查看任务生成的 `.ecf` 和展开后的作业。
-对照 `generation_manifest.json` 中该模板的 `job_lifecycles` 项，检查头尾来源、调用次数和调度器条件。
-每次 Slurm 业务调用都应等待自己的子进程。并行作业需额外确认 MPI 退出。自定义头尾或未调用
-`invoke_script()` 的作业可以继承排队取消命令，仍需自行处理运行中的信号。
+排队取消与运行中的信号处理可以分别核对。先检查任务继承的三个变量，再检查
+`generation_manifest.json` 中该模板的 `job_lifecycles`。公共头尾托管的每次业务调用
+都单独等待子进程。Slurm 并行作业额外确认 MPI 退出。自有头尾或未调用
+`invoke_script()` 的作业可以继承取消命令，运行中的收尾仍由应用负责。
 详见[作业调用与信号处理](jobs.md)和[残留任务核验](reconcile.md)。
