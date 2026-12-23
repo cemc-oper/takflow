@@ -43,7 +43,7 @@ def _golden(tmp_path: Path, *, scheduler="local"):
     source = tmp_path / "scripts with spaces" / "source.takler"
     source.parent.mkdir()
     source.write_text(
-        "#!/bin/sh\n"
+        "#!/bin/bash\n"
         + render_resource_block(ResourceSpec(
             job_name="suite task",
             output="{{ TAKLER_JOBOUT }}",
@@ -103,7 +103,7 @@ def test_public_takler_lifecycle_uses_current_attempt(tmp_path, mode):
     source = tmp_path / "source"
     output = tmp_path / "workflow output"
     put(source, "config/config.sh.j2", "# domain config\n")
-    put(source, "scripts/on/model.sh", '#!/bin/sh\necho business\nexit "$BUSINESS_RC"\n')
+    put(source, "scripts/on/model.sh", '#!/bin/bash\necho business\nexit "$BUSINESS_RC"\n')
     put(source, "jobs/on/run.sh.j2", """#!/bin/bash
 {% raw %}
 {% include "head.sh" %}
@@ -129,7 +129,7 @@ echo after-business
         flow = _load_flow(build(ctx).workflow_output)
     flow.begin()
     task = flow.find_node(f"/suite/{task_name}")
-    client = put(tmp_path, "bin/takler_client", """#!/bin/sh
+    client = put(tmp_path, "bin/takler_client", """#!/bin/bash
 set -eu
 [ "$TAKLER_HOST" = localhost ] && [ "$TAKLER_PORT" = 33083 ] || exit 79
 [ "$TAKLER_NAME" = "$EXPECTED_NAME" ] && [ "$TAKLER_ATTEMPT_ID" = "$EXPECTED_ATTEMPT" ] || exit 80
@@ -305,7 +305,7 @@ def test_direct_local_commands_run_current_job(tmp_path):
     suite.add_variable("TAKLER_HOME", str(tmp_path / "model's local jobs"))
     task = suite.add_task("run")
     source = tmp_path / "source.takler"
-    source.write_text("#!/bin/sh\nprintf '%s\\n' '{{ TAKLER_ATTEMPT_ID }}'\n", encoding="utf-8")
+    source.write_text("#!/bin/bash\nprintf '%s\\n' '{{ TAKLER_ATTEMPT_ID }}'\n", encoding="utf-8")
     task.add_variable("TAKLER_SCRIPT", str(source))
     set_runtime(suite, ShellWorkload(submit_carrier="direct"), engine)
     output = tmp_path / "suite.json"
@@ -369,7 +369,7 @@ def test_shared_resource_header_follows_takler_parent_edits(tmp_path):
     engine = WorkflowEngine(TaklerBackend())
     suite = engine.Suite("suite")
     source = tmp_path / "shared.sh"
-    original = "#!/bin/sh\n" + render_orvix_resource_block(
+    original = "#!/bin/bash\n" + render_orvix_resource_block(
         job_type="parallel", workflow_mode="takler", time="06:00:00",
         queue="fallback", application="model-default", job_name="model", output="{{ TAKLER_JOBOUT }}",
     ) + "\ntrue\n"

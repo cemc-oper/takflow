@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from takflow.checks.bash import bash_declaration
 from takflow.flow.backends.ecflow import EcflowBackend
 from takflow.checks import (
     GenerationCheckReport,
@@ -132,6 +133,8 @@ def generate_workflow(
         )
         if output_path is not None:
             report.artifact(output_path, "shell_runner", stage="workflow.output")
+            bash_declaration(Path(output_path).read_text(encoding="utf-8"), str(output_path), report,
+                             stage="workflow.output")
         return GenerationResult(
             mode=mode,
             output_repo_base=resolved_output_repo_base,

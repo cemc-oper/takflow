@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 
 SEPARATOR = "# " + "=" * 77
-_SHEBANG_INCLUDE = re.compile(r"^%include(?:nopp|once)?\s+<(?:[^>]*/)?shebang_[^/>]+>")
 
 
 def _layer_source(path: Path, name: str, root: Path) -> str:
@@ -61,15 +59,9 @@ def job_source(text: str, source: str, mode: str, *, output: Path | None = None)
     marker = _comment(f"# JOB {source}", mode) + "\n"
     if output is not None:
         marker += _comment(f"# BUILD OUTPUT {output.as_posix()}", mode) + "\n"
-    offset = 0
-    for line in text.splitlines(keepends=True):
-        if line.strip():
-            if line.startswith("#!") or (mode == "ecflow" and _SHEBANG_INCLUDE.match(line)):
-                end = offset + len(line)
-                return text[:end] + ("" if line.endswith("\n") else "\n") + marker + text[end:]
-            break
-        offset += len(line)
-    return marker + text
+    # bash_wrapper already placed the shebang or its machine include first.
+    first, _, body = text.partition("\n")
+    return first + "\n" + marker + body
 
 
 def source_block(text: str, kind: str, source: str, mode: str = "shell", *, stage: str | None = None) -> str:

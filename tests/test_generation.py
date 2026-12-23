@@ -222,7 +222,7 @@ def test_shell_only_invokes_renderer(tmp_path, monkeypatch, return_path):
         if not return_path:
             return None
         rendered_path.parent.mkdir(parents=True)
-        rendered_path.write_text("#!/bin/sh\n", encoding="utf-8")
+        rendered_path.write_text("#!/bin/bash\n", encoding="utf-8")
         return rendered_path
 
     monkeypatch.setattr(generation, "WorkflowEngine", unexpected)

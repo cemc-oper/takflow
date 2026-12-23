@@ -81,7 +81,7 @@ takler 应用启用该资源层后，可将 `TAKLER_INCLUDE` 指向输出的 `ta
 `run local` 传递业务脚本退出码。`run orvix` 需要运行机 PATH 上的 `orvix` 和 `python3`，
 使用 Python 标准库解析 `orvix status <info.yaml> --format json`。Slurm 和 Donau 确认成功后继续。
 local 只报告进程消失时，runner 提示“无法确认业务结果”并以 6 停止。保留直接 Slurm 的应用须先
-导入自己的 `submit_and_monitor_slurm_job`。Ksh 头尾和各应用的业务顺序保持独立。
+导入自己的 `submit_and_monitor_slurm_job`。作业头尾、内嵌业务和在当前作用域加载的片段均使用 Bash。
 
 选择结果固定在 BuildPaths.resource_layers、BuildContext.outputs 和
 BuildContext.required_machine_fragments；完整与单步构建读取同一结果。

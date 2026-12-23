@@ -40,7 +40,7 @@ def test_shared_slurm_fields_and_local_defaults():
 @pytest.mark.parametrize("entry", ["job", "config", "directory", "single"])
 def test_native_helper_at_template_entry_points(tmp_path, resources, entry):
     relative = Path("config/config.sh.j2" if entry == "config" else "jobs/on/task.sh.j2")
-    put(resources, relative, '#!/bin/sh\n{{ render_slurm_resource_block(project="explicit", time="01:45:00") }}\ntrue\n')
+    put(resources, relative, '#!/bin/bash\n{{ render_slurm_resource_block(project="explicit", time="01:45:00") }}\ntrue\n')
     out = tmp_path / "out"
     raw = data(out, mode="shell", workload={"workload_type": "slurm", "project": "site-default"})
     output = out / "jobs/on/task.sh"
@@ -76,7 +76,7 @@ def test_orvix_helper_uses_workflow_resource_policy(
         if template_default else "config.workload.application"
     )
     template = (
-        '#!/bin/sh\n{{ render_orvix_resource_block(job_type="parallel", '
+        '#!/bin/bash\n{{ render_orvix_resource_block(job_type="parallel", '
         'queue=config.workload.default_parallel_queue, nodes=2, ntasks_per_node=4, '
         'time="00:30:00", wckey=config.workload.wckey, application='
         + label_expression + ') }}\n'
@@ -215,7 +215,7 @@ def test_optional_resource_values_reach_directives():
     ('project="p", partition="q"', None),
 ])
 def test_ecflow_template_validates_inputs_before_binding_node_variables(tmp_path, resources, arguments, error):
-    put(resources, "jobs/on/task.sh.j2", "#!/bin/sh\n{{ render_orvix_resource_block(" + arguments + ") }}\n")
+    put(resources, "jobs/on/task.sh.j2", "#!/bin/bash\n{{ render_orvix_resource_block(" + arguments + ") }}\n")
     output = tmp_path / "out"
     raw = data(output, mode="ecflow", workload={"workload_type": "slurm", "wckey": "p"})
     with application(resources).prepare(raw) as context:

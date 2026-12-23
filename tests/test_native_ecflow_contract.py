@@ -62,7 +62,7 @@ def test_native_ecflow_preprocesses_job_without_running_it(tmp_path):
     (includes / "head.h").write_text('echo "native-head:%MESSAGE%"\n')
     (includes / "tail.h").write_text('echo "native-tail"\n')
     (scripts / "smoke.ecf").write_text(
-        '#!/bin/sh\n%include <head.h>\n'
+        '#!/bin/bash\n%include <head.h>\n'
         'echo "task:%ECF_NAME%"\n'
         f'touch "{marker}"\n'
         '%include <tail.h>\n'
@@ -125,7 +125,7 @@ def test_native_ecflow_commands_use_current_try(tmp_path, carrier):
             assert_command_argv(kill, "slcancel4", 100 + attempt, task.get_abs_node_path(), *endpoint)
         else:
             job.parent.mkdir(exist_ok=True, parents=True)
-            job.write_text('#!/bin/sh\nprintf "%s\\n" "$0"\n')
+            job.write_text('#!/bin/bash\nprintf "%s\\n" "$0"\n')
             job.chmod(0o700)
             subprocess.run(["/bin/sh", "-ec", submit], check=True, timeout=5)
             assert (job.parent / f"smoke.{attempt}").read_text().splitlines() == [str(job)]
@@ -134,7 +134,7 @@ def test_native_ecflow_commands_use_current_try(tmp_path, carrier):
 
 def test_native_ecflow_rejects_missing_job_include(tmp_path):
     _, output, scripts, _ = _save_suite(tmp_path)
-    (scripts / "smoke.ecf").write_text('#!/bin/sh\n%include <missing.h>\n')
+    (scripts / "smoke.ecf").write_text('#!/bin/bash\n%include <missing.h>\n')
     control = ecflow.JobCreationCtrl()
     control.set_dir_for_job_creation(str(tmp_path / "jobs"))
 
@@ -210,8 +210,8 @@ set -- owner
     job, = jobs.rglob("*.job0")
     assert (business in job.read_text()) == (mode == "inline")
 
-    client = put(tmp_path, "bin/ecflow_client", '#!/bin/sh\necho "${1%%=*}"\n', 0o755)
-    put(tmp_path, "bin/date", "#!/bin/sh\necho timestamp\n", 0o755)
+    client = put(tmp_path, "bin/ecflow_client", '#!/bin/bash\necho "${1%%=*}"\n', 0o755)
+    put(tmp_path, "bin/date", "#!/bin/bash\necho timestamp\n", 0o755)
     # Only a separately launched script gets -f from its own shebang.
     glob = "off" if mode == "external" else "on"
     body_output = "from-definition | 2 | %RUN_TAG%"
@@ -241,7 +241,7 @@ def test_native_bash_delivers_signals_during_invocation_and_wait(tmp_path, mode)
         pytest.skip("requires Linux procfs to signal a job blocked in wait")
     source, output = tmp_path / "source", tmp_path / "workflow output"
     put(source, "config/config.sh.j2", "# domain config\n")
-    put(source, "scripts/on/model.sh", """#!/bin/sh
+    put(source, "scripts/on/model.sh", """#!/bin/bash
 if [ "$POSITION" = foreground ]; then hold_step; fi
 if [ "$POSITION" = error ]; then exit 7; fi
 """)
@@ -270,9 +270,9 @@ if [ "$POSITION" = tail ]; then hold_step & fi
     ecflow.Defs(str(definition)).check_job_creation(control)
     assert not control.get_error_msg(), control.get_error_msg()
     job, = (tmp_path / "jobs").rglob("*.job0")
-    client = put(tmp_path, "bin/ecflow_client", '#!/bin/sh\necho "${1%%=*}"\n', 0o755)
-    put(tmp_path, "bin/date", "#!/bin/sh\necho timestamp\n", 0o755)
-    put(tmp_path, "bin/hold_step", """#!/bin/sh
+    client = put(tmp_path, "bin/ecflow_client", '#!/bin/bash\necho "${1%%=*}"\n', 0o755)
+    put(tmp_path, "bin/date", "#!/bin/bash\necho timestamp\n", 0o755)
+    put(tmp_path, "bin/hold_step", """#!/bin/bash
 echo holding
 while [ ! -f "$RELEASE" ]; do sleep 0.02; done
 """, 0o755)
@@ -381,7 +381,7 @@ def test_native_orvix_resource_variables_and_application_default(tmp_path):
     env = Environment()
     env.globals.update(RESOURCE_TEMPLATE_HELPERS)
     text = env.from_string(
-        '#!/bin/sh\n{{ render_orvix_resource_block(job_type="parallel", nodes=2, '
+        '#!/bin/bash\n{{ render_orvix_resource_block(job_type="parallel", nodes=2, '
         'ntasks_per_node=4, walltime="6:00:00", application="template-app") }}\n'
     ).render(config=SimpleNamespace(workflow_mode="ecflow", workload=workload))
     (scripts / "smoke.ecf").write_text(text)
@@ -425,10 +425,10 @@ def test_native_pipeline_retains_machine_updates_without_regenerating_ecf(tmp_pa
     source = tmp_path / "resources"
     for relative, text in {
         "config/config.sh.j2": "# config\n",
-        "scripts/on/task.sh": "#!/bin/sh\necho business-marker\n",
+        "scripts/on/task.sh": "#!/bin/bash\necho business-marker\n",
         "machine/site/env/runtime.sh": "VALUE=before\n",
-        "jobs/on/task.sh.j2": "#!/bin/sh\n%include <config.h>\n{{ include_machine('env/runtime.sh') }}\n",
-        "templates/runner.sh.j2": "#!/bin/sh\ntrue\n",
+        "jobs/on/task.sh.j2": "#!/bin/bash\n%include <config.h>\n{{ include_machine('env/runtime.sh') }}\n",
+        "templates/runner.sh.j2": "#!/bin/bash\ntrue\n",
     }.items():
         path = source / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -757,8 +757,8 @@ def test_native_serial_group_wait(tmp_path, mode):
 
     source, output = tmp_path / "source", tmp_path / "workflow"
     put(source, "config/config.sh.j2", "# domain config\n")
-    put(source, "scripts/on/once.sh", "#!/bin/sh\ncd /\nexit 0\n")
-    put(source, "scripts/on/work.sh", """#!/bin/sh
+    put(source, "scripts/on/once.sh", "#!/bin/bash\ncd /\nexit 0\n")
+    put(source, "scripts/on/work.sh", """#!/bin/bash
 set -eu
 case "$MODE" in
     wait|startup)
@@ -802,7 +802,7 @@ before=$-
     job, = (tmp_path / "jobs").rglob("*.job0")
     assert job.read_text().splitlines().count('ecflow_client --init="$ECF_RID"') == 1
     assert job.read_text().count("ecf_prepare_group()") == 2
-    client = put(tmp_path, "bin/ecflow_client", '#!/bin/sh\necho "${1%%=*}"\n', 0o755)
+    client = put(tmp_path, "bin/ecflow_client", '#!/bin/bash\necho "${1%%=*}"\n', 0o755)
     env = {**os.environ, "PATH": f"{client.parent}:{os.environ['PATH']}"}
     for position, monitor, expected in (
         ("0", "off", 0), ("0", "on", 0), ("7", "off", 7),

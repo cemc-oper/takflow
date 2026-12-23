@@ -16,6 +16,17 @@
 标准 Environment 只渲染最终有效模板，禁用组件不读模板正文。已启用的 ecFlow task 指向本地
 jobs 目录时，完整 `build` 要求本轮已渲染相应 job；分步 `workflow generate` 可以消费已准备的输出。
 
+## Bash 执行约定
+
+ecFlow、Takler 和直接 Shell 模式的作业包装与 Shell 入口统一使用 Bash。模板可以写
+`#!/usr/bin/env bash` 或 `#!/bin/bash`。未声明解释器时，生成器补上 Bash 入口。
+`include_raw()`、内嵌脚本和当前作用域加载的配置必须兼容 Bash，片段可省略 shebang。
+构建遇到其他解释器声明时，用 `GEN_BASH_REQUIRED` 指明出错文件。
+依赖其他解释器的业务应设为 `external`，并为独立脚本设置执行权限，也可直接调用编译好的程序。
+
+声明检查不会执行脚本。没有 shebang 的片段、应用自己写的 `source` 和部署端的外部 machine
+文件仍需随应用验证。原生引擎展开之后对实际作业运行 `bash -n`，并在测试环境核对变量作用域和退出码。
+
 ## 业务脚本的两种调用方式
 
 `script_invoke_mode` 决定业务正文如何进入作业：

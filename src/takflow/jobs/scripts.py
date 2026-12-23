@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from jinja2 import pass_context
 from jinja2.runtime import Context
 
+from takflow.checks.bash import bash_declaration
 from takflow.checks import GenerationCheckReport, check_input_file, check_relative_path
 from takflow.jobs.provenance import source_block
 
@@ -50,7 +51,7 @@ def _script_template_helpers(
 ) -> dict[str, Callable[..., str]]:
     """Bind script operations to the current render's input checks."""
 
-    def embed_script(script_path: str, kind: str) -> str:
+    def embed_script(context: Context, script_path: str, kind: str) -> str:
         script_file = check_relative_path(output_repo_base, script_path, stage="job.render",
                                           report=report)
         protect_input(script_file)
@@ -60,6 +61,7 @@ def _script_template_helpers(
         payload = script_file.read_bytes()
         with io.TextIOWrapper(io.BytesIO(payload), encoding=None if legacy_renderer else "utf-8") as f:
             content = f.read()
+        bash_declaration(content, f"{context.name} -> {script_path}", report)
         if content.strip():
             mode = "takler" if kind == "include" and config.workflow_mode == "takler" else "shell"
             stage = "build" if config.workflow_mode == "ecflow" else None
@@ -73,8 +75,9 @@ def _script_template_helpers(
             content = f"%nopp\n{_pad}\n{content}\n{_pad}\n%end\n"
         return content
 
-    def include_raw(script_path: str) -> str:
-        return embed_script(script_path, "include")
+    @pass_context
+    def include_raw(context: Context, script_path: str) -> str:
+        return embed_script(context, script_path, "include")
 
     @pass_context
     def invoke_script(context: Context, script_path: str, *args: str, process_group: bool | None = None) -> str:
@@ -97,7 +100,7 @@ def _script_template_helpers(
             # Pass the quoted shell words through takler's Jinja render as a string literal.
             arguments = "{{ " + repr(arguments) + " }}"
         if inline:
-            invocation = embed_script(script_path, "script")
+            invocation = embed_script(context, script_path, "script")
             if workflow == "takler":
                 invocation = "{% raw %}\n" + invocation + "\n{% endraw %}"
             if args:

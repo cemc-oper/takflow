@@ -329,9 +329,9 @@ def test_exact_permissions_on_existing_files_and_directories(tmp_path, resources
 
 def test_layered_resources_and_templates_share_final_precedence(tmp_path, resources):
     extension = tmp_path / "extension"
-    put(extension, "scripts/on/task.sh", "#!/bin/sh\nprintf override\n")
+    put(extension, "scripts/on/task.sh", "#!/bin/bash\nprintf override\n")
     put(extension, "config/config.sh.j2", "# override config\n")
-    put(extension, "jobs/on/task.sh.j2", "#!/bin/sh\n{{ invoke_script('scripts/on/task.sh') }}\n")
+    put(extension, "jobs/on/task.sh.j2", "#!/bin/bash\n{{ invoke_script('scripts/on/task.sh') }}\n")
     # An obsolete shadowed base template cannot cause a render failure.
     put(resources, "jobs/on/task.sh.j2", "{{ invalid(\n")
     app = application(resources, resource_layers=(ResourceLayer("oper", extension),))
@@ -342,7 +342,7 @@ def test_layered_resources_and_templates_share_final_precedence(tmp_path, resour
     job = output / "jobs/on/task.ecf"
     rendered = job.read_text()
     assert rendered.splitlines()[:3] == [
-        "#!/bin/sh", "# JOB oper:jobs/on/task.sh.j2", "# BUILD OUTPUT jobs/on/task.ecf",
+        "#!/bin/bash", "# JOB oper:jobs/on/task.sh.j2", "# BUILD OUTPUT jobs/on/task.ecf",
     ]
     assert "# BEGIN script [build] oper:scripts/on/task.sh\n" in rendered
     assert "# END script [build] oper:scripts/on/task.sh\n" in rendered
@@ -376,7 +376,7 @@ def test_rebuild_falls_back_to_packaged_files_one_at_a_time(tmp_path, resources,
     extension = tmp_path / "extension"
     extension_head = put(extension, head, "# extension head\n")
     script = "scripts/on/task.sh"
-    put(extension, script, "#!/bin/sh\necho retained-extension-script\n")
+    put(extension, script, "#!/bin/bash\necho retained-extension-script\n")
     put(resources, "jobs/on/task.sh.j2", f"""#!/bin/bash
 {{% include '{head}' %}}
 {{{{ invoke_script('{script}') }}}}

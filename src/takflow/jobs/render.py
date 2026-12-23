@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Union
 from jinja2 import Environment, FileSystemLoader, TemplateError, pass_context
 from jinja2.runtime import Context
 
+from takflow.checks.bash import bash_wrapper
 from takflow._files import io_failure_reason
 from takflow.build_info import _current_build_info_lines, format_build_info
 from takflow.checks import (
@@ -354,8 +355,9 @@ def _render_single_job_file(
         if lifecycle:
             rendered_content = lifecycle.render(rendered_content)
         source = resource_source(Path(template.filename), source_layers) if template.filename else None
+        subject = source or f"template:{relative_path.as_posix()}"
         rendered_content = job_source(
-            rendered_content, source or f"template:{relative_path.as_posix()}", config.workflow_mode,
+            bash_wrapper(rendered_content, subject, report, ecflow=ecflow), subject, config.workflow_mode,
             output=output_relative_path if ecflow else None,
         )
     except GenerationCheckError:

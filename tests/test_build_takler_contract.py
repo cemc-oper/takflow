@@ -41,7 +41,7 @@ def test_native_takler_checks_isolate_explicit_job_paths_and_include_lookup(tmp_
         task = root.add_task("task")
         task.add_variable("TAKLER_SCRIPT", str(out / "jobs/on/task.sh"))
         return root
-    put(resources, "jobs/on/task.sh.j2", "{% raw %}#!/bin/sh\n{% include PART %}\n{% endraw %}")
+    put(resources, "jobs/on/task.sh.j2", "{% raw %}#!/bin/bash\n{% include PART %}\n{% endraw %}")
     put(resources, "scripts/on/part.h", "echo {{ VALUE }}\ntouch " + str(home / "executed") + "\n")
     with application(resources, suite_builder=suite).prepare(data(out, mode="takler")) as ctx:
         result = build(ctx)

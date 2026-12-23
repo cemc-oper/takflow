@@ -5,6 +5,7 @@ import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from takflow.checks.bash import bash_declaration
 from takflow.jobs.provenance import resource_source, source_block
 
 if TYPE_CHECKING:
@@ -28,8 +29,12 @@ def render_runtime_config(pipeline: _Pipeline, skipped_outputs: list[str]) -> No
             continue
         filename = pipeline.template_sources[template]
         ecflow = context.config.workflow_mode == "ecflow"
-        if ecflow and (role == "config" or (
-                path.is_relative_to(context.paths.ecflow_include) and path.suffix in {".h", ".sh", ".ecf"})):
+        include = role == "config" or (
+            ecflow and path.is_relative_to(context.paths.ecflow_include) and path.suffix in {".h", ".sh", ".ecf"}
+        )
+        if include:
+            bash_declaration(text, template, pipeline.report, stage="config.render", ecflow=ecflow)
+        if ecflow and include:
             source = resource_source(Path(filename), pipeline.source_layers) or f"template:{template}"
             text = source_block(text, "include", source, "ecflow", stage="build")
         if role == "config":

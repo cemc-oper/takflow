@@ -16,6 +16,7 @@ from collections.abc import Callable
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, TemplateError, TemplateNotFound
 
+from takflow.checks.bash import bash_declaration, bash_wrapper
 from takflow._files import file_state, io_failure_reason, make_parents, write_text
 from takflow.application import BuildContext, ResourceEntry
 from takflow.checks import (
@@ -216,6 +217,7 @@ class _Pipeline:
         else:
             local = check_relative_path(self.root, target.relative_to(PurePosixPath(str(self.root))), stage=self.stage, report=self.report)
             check_input_file(local, stage=self.stage, report=self.report)
+            bash_declaration(local.read_text(encoding="utf-8"), str(local), self.report, stage=self.stage)
             self.record(local, "machine", kind="reference", mutable=True)
         if self.context.config.workflow_mode == "ecflow":
             if any(char.isspace() for char in relative):
@@ -419,7 +421,7 @@ class _Pipeline:
             text = self.render(template)
             filename = self.template_sources[template]
             source = resource_source(Path(filename), self.source_layers) or f"template:{template}"
-            text = job_source(text, source, config.workflow_mode)
+            text = job_source(bash_wrapper(text, source, self.report), source, config.workflow_mode)
             self.write(path, text, "workflow", 0o755)
             self.record(path, "workflow", source={"template": filename})
             return path

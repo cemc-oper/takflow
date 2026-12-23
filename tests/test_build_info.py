@@ -32,7 +32,8 @@ def render_header(tmp_path: Path) -> str:
         ),
         env=Environment(loader=FileSystemLoader(template_root)),
     )
-    marker, _, header = (output_root / "job.sh").read_text(encoding="utf-8").partition("\n")
+    shebang, marker, header = (output_root / "job.sh").read_text(encoding="utf-8").split("\n", 2)
+    assert shebang == "#!/usr/bin/env bash"
     assert marker == "# JOB templates:job.sh.j2"
     return header
 
