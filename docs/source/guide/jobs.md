@@ -90,21 +90,15 @@ Local 和 Donau 仍在前台调用业务。单独维护头尾、动态选择头�
 非零值。排查时分别核对 rank 日志、`job failed: phase=running status=...` 和 Slurm 的
 `ExitCode`。例如 SC1 的 Intel MPI 曾在另一个 rank 被终止后返回 255，该站点的记账显示 127:0。
 
-#### Slurm 重排
+#### ecFlow 重试
 
-自动管理的 Slurm 作业在公共 head 前加载 `common/slurm_requeue.h`。计算节点必须能运行
-`scontrol show job` 并查询当前任务的 ecFlow 变量。
+通过 ecFlow 提交到 Slurm 时，资源头固定关闭调度器重排。删除已有的 `requeue: true` 和
+`REQUEUE=true` 声明，使用 `ECF_TRIES` 控制尝试总数。正常启动只调用一次 init。
+若运行环境表明这是同一个 Slurm 作业的再次启动，公共头会在 init 和业务开始前退出。
+串行启动无需查询 Slurm 策略或 ecFlow 的认证变量。
 
-Orvix 的 `requeue=false` 产生 `--no-requeue`。`true` 保留集群默认行为。
-收到 TERM 时先清理业务，再查询本作业实际生效的 `Requeue`。
-值为 0 时按普通失败路径上报。值为 1 或结果未知时暂缓 abort，避免在 Slurm 可能重启
-同一个作业时提前触发 ecFlow 重试。普通业务返回非零时保留退出码，满足退出条件后上报 abort。
-
-重启后核对 `SLURM_RESTART_COUNT`、Slurm 记录、提交脚本和 ecFlow 当前尝试。
-原任务仍为 active 且 RID 相同时复用本次运行。任务在第一次 init 前就被重排时，
-只有仍为 submitted 且 RID 为空才允许首次 init。身份不符时停止，不再执行业务。
-原尝试复用后业务脚本从头执行，适用于能够安全重复执行的操作。
-若最终取消或无法上报，请使用[终态核验入口](reconcile.md)。
+异常退出时先确认上一次业务已停止，再上报 abort。还有重试次数时，ecFlow 提交一个新 Job ID。
+UI Kill 确认取消并成功上报后停在 aborted。若回调丢失，请使用[终态核验入口](reconcile.md)。
 
 ### takler 与 Shell 的调用
 

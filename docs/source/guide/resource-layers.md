@@ -57,7 +57,7 @@ ecFlow 生成作业还用 `# BUILD OUTPUT <输出根相对路径>` 标明本步�
 作业创建时由 ecFlow 展开。构建期的嵌套 Jinja include 可用 `mark_build_include(body)` 显式标记，
 见[作业 API](../reference/jobs.rst)。
 
-随包提供的 ecFlow/takler head、tail 和选定 requeue 片段在资源源码中自带 `BEGIN include`／
+随包提供的 ecFlow/takler head 和 tail在资源源码中自带 `BEGIN include`／
 `END include` 来源块，因此原生引擎展开后仍能定位片段。它们不是 resource 复制阶段临时注入的注释；
 应用覆盖这些片段时，如需同等追踪，应在自己的资源中保留相应来源说明。所有来源注释只用于人工
 定位输入、输出和处理边界，不改变 include 或业务命令语义，也不承诺跨版本逐字节不变。

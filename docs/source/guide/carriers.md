@@ -40,8 +40,9 @@ ecFlow 的两种载体使用相同的 `TaskResource` 输入。takler 的调度�
 目标调度器由 workload 的 `scheduler` 字段选择（`slurm` / `donau`），orvix 在提交时把
 `#ORVIX` 指令改写为对应的 `#SBATCH` / `#DSUB`。生成阶段不执行提交，也不验证目标调度器可用性。
 
-下级任务可继承提交和取消命令。队列、时限、内存、并行规模及 requeue 可以声明在 suite、
-family 或 task 上，字段与回退规则见[作业资源描述](jobspec.md)。
+下级任务可继承提交和取消命令。队列、时限、内存和并行规模可以声明在 suite、
+family 或 task 上。ecFlow 向 Slurm 提交时固定关闭自动重排，重试由 ecFlow 控制。
+其他字段与回退规则见[作业资源描述](jobspec.md)。
 
 ## 串行和并行任务的排队取消
 
