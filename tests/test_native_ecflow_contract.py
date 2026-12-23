@@ -847,6 +847,10 @@ def _mixed_orvix_jobs(tmp_path, mode, kind, scheduler):
     put(source, "scripts/on/skip.sh", "#!/bin/bash\nexit 0\n")
     put(source, "scripts/on/work.sh", """#!/bin/bash
 set -eu
+if [[ $MODE == nested ]]; then
+    MODE=stop "$OUTPUT_REPO_BASE/scripts/on/work.sh"
+    exit 89
+fi
 read -r line
 [[ $line == input ]]
 case "$MODE" in
@@ -969,9 +973,10 @@ def _run_shared_job(job, scheduler):
         for tool in ("squeue", "scontrol", "scancel", "sacct"):
             put(job.parent, "bin/" + tool, "#!/bin/sh\ntouch queried\nexit 1\n", 0o755)
 
-    for mode, status in (("success", 0), ("fail", 7), ("errexit", 1), ("stop", 143)):
+    for mode, status in (("success", 0), ("fail", 7), ("errexit", 1), ("stop", 143), ("nested", 143)):
         log = job.parent / f"{mode}.log"
         worker = job.parent / "worker"
+        worker.unlink(missing_ok=True)
         with log.open("w") as stream, subprocess.Popen(
             ["bash", job], cwd=job.parent, env=dict(env, MODE=mode, MONITOR="on" if mode != "fail" else "off"),
             stdin=subprocess.PIPE, stdout=stream, stderr=subprocess.STDOUT, text=True, start_new_session=True,
@@ -979,10 +984,12 @@ def _run_shared_job(job, scheduler):
             try:
                 proc.stdin.write("input\n")
                 proc.stdin.close()
-                if mode == "stop":
+                if mode in ("stop", "nested"):
                     until(lambda: worker.exists() and worker.read_text().strip())
-                    group = os.getpgid(int(worker.read_text()))
-                    assert (group != proc.pid) == (scheduler == "slurm")
+                    pid = int(worker.read_text())
+                    group = os.getpgid(pid)
+                    assert os.getsid(pid) == proc.pid and group != proc.pid
+                    assert (group == pid) == (mode == "stop")
                     if scheduler == "slurm":
                         proc.terminate()  # only the batch shell
                     else:
@@ -998,5 +1005,7 @@ def _run_shared_job(job, scheduler):
         assert calls == [f"--init={proc.pid}", "--abort=trap" if status else "--complete"], lines
         assert ("finished" in lines) == ("after-work" in lines) == (status == 0)
         assert not (job.parent / "queried").exists()
-        if mode == "stop":
+        if mode in ("stop", "nested"):
             assert lines.index("stopped") < lines.index("--abort=trap")
+            with pytest.raises(ProcessLookupError):
+                os.killpg(group, 0)

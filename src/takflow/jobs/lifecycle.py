@@ -124,7 +124,7 @@ class JobLifecycle:
         reason = self._foreground_reason(includes, calls, headers, resource)
         if reason == "application-resources":
             warnings.warn(f"Application owns ecFlow callbacks for {self.owners}. "
-                          "TakFlow Slurm cleanup is disabled for these resources.", stacklevel=2)
+                          "TakFlow process group cleanup is disabled for these resources.", stacklevel=2)
         record = {
             "mode": self.config.script_invoke_mode if calls else None,
             "calls": len(calls),
@@ -132,16 +132,16 @@ class JobLifecycle:
             "scheduler": resource.scheduler if resource else None,
             "job_type": resource.job_type if resource else None,
             "header_layers": self.owners,
-            "condition": None if reason else "ORVIX_SCHEDULER=slurm",
+            "condition": None if reason else "always",
             "reason": reason,
         }
         if not reason:
             head = next(at for name, at in includes if name == "<common/head.h>")
             end = text.index("\n", head) + 1
-            runtime = ['if [[ $ecf_backend == slurm ]]; then', "%include <takflow/group.h>"]
+            runtime = ["%include <takflow/group.h>"]
             if resource.job_type == "parallel":
-                runtime.append("%include <takflow/mpi.h>")
-            text = text[:end] + "\n".join(runtime) + "\nfi\n" + text[end:]
+                runtime.extend(("if [[ $ecf_backend == slurm ]]; then", "%include <takflow/mpi.h>", "fi"))
+            text = text[:end] + "\n".join(runtime) + "\n" + text[end:]
 
         def expand(match: re.Match[str]) -> str:
             if match[1] == "resource":
@@ -151,6 +151,9 @@ class JobLifecycle:
                 return command
             if reason:
                 return f"(\n:\n{command}\n)"
+            # Bash 4 may otherwise leave a shell between the group leader and the script.
+            if record["mode"] == "external":
+                command = "exec " + command
             return _ecflow_invocation(command)
 
         return _TOKEN.sub(expand, text), record

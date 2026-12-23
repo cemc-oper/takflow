@@ -3,6 +3,7 @@ ecf_parallel=0
 ecf_child=
 
 ecf_prepare_group() {
+    ecf_monitor=$-
     ecf_birth=
     ecf_launching=1
     set -m
@@ -19,6 +20,7 @@ ecf_group_identity() {
 }
 
 ecf_register_group() {
+    if [[ $ecf_monitor != *m* ]]; then set +m; fi
     ecf_managed=1
     # A short-lived child may already have exited. Never signal an unverified group.
     if ! ecf_group_identity && kill -0 "$ecf_child" 2>/dev/null; then

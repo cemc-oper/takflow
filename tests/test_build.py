@@ -181,7 +181,9 @@ def test_managed_job_requires_public_orvix_lifecycle(tmp_path, resources, kind):
     enabled = kind in ("serial", "parallel", "local", "donau", "trimmed_tail", "spaced", "modified_header", "literal")
     assert "\0" not in text
     assert "%include <takflow/end-" not in text
-    assert record["condition"] == ("ORVIX_SCHEDULER=slurm" if enabled else None)
+    assert record["condition"] == ("always" if enabled else None)
+    assert text.count("%include <takflow/group.h>") == int(enabled)
+    assert text.count("%include <takflow/mpi.h>") == int(kind == "parallel")
     assert (record["reason"] is None) == enabled
     assert record["calls"] == (0 if kind == "no_call" else 2)
     if kind.startswith("custom_"):
