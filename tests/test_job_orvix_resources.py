@@ -240,7 +240,7 @@ def test_orvix_missing_resources_use_single_ecflow_references():
         "#ORVIX nodes=%NODES:%", "#ORVIX ntasks-per-node=%TASKS_PER_NODE:%",
         "#ORVIX time=%WALLTIME:%", "#ORVIX queue=%QUEUE:normal%",
         "#ORVIX project=%WCKEY:%", "#ORVIX application=%APPLICATION:%",
-        "#ORVIX exclusive", "#ORVIX memory=%MEMORY:%", "#ORVIX requeue=%REQUEUE:%",
+        "#ORVIX exclusive", "#ORVIX memory=%MEMORY:%", "#ORVIX requeue=false",
     ]
 
 
@@ -249,10 +249,33 @@ def test_orvix_empty_fallback_does_not_replace_explicit_or_native_defaults():
                   output="%ECF_JOBOUT%.out", error="/logs/failure")
     header = render_orvix_resource_block(**fields)
     assert "#ORVIX memory=%MEMORY:0%" in header
-    assert "#ORVIX requeue=%REQUEUE:false%" in header
+    assert "#ORVIX requeue=false" in header
     assert '#ORVIX error="%JOB_ERROR:/logs/failure%"' in header
     assert '#ORVIX output="%ECF_JOBOUT%.out"' in header
     native = render_slurm_resource_block(workflow_mode="ecflow")
     assert "#SBATCH --mem=%MEMORY%" in native.splitlines()
     assert "#SBATCH --mem=%MEMORY:%" not in native
-    assert "%include <common/requeue-%REQUEUE:unset%.h>" in native
+    assert "#SBATCH --no-requeue" in native
+
+
+@pytest.mark.parametrize("header", [render_slurm_resource_block, render_orvix_resource_block])
+@pytest.mark.parametrize("job_type", ["serial", "parallel"])
+def test_ecflow_owns_slurm_retries(header, job_type):
+    fields = dict(workflow_mode="ecflow", job_type=job_type)
+    default = header(**fields)
+    assert default == header(**fields, requeue=False)
+    assert "REQUEUE" not in default
+    assert sum("requeue" in line for line in default.splitlines()) == 1
+    with pytest.raises(ValueError, match="ecFlow owns retries"):
+        header(**fields, requeue=True)
+
+@pytest.mark.parametrize("helper", ["render_slurm_resource_block", "render_orvix_resource_block"])
+def test_conflicting_template_reports_its_path_before_publishing(resources, tmp_path, helper):
+    output = tmp_path / "out"
+    put(resources, "jobs/on/task.sh.j2", "{{ " + helper + '(scheduler="slurm", requeue=true) }}')
+    with application(resources).prepare(data(output)) as context, pytest.raises(BuildError) as failure:
+        build(context)
+    diagnostic = next(d for d in failure.value.result.diagnostics if d["code"] == "GEN_SLURM_REQUEUE")
+    assert diagnostic["object"].endswith("on/task.sh.j2")
+    assert "ecFlow owns retries" in diagnostic["reason"]
+    assert not (output / "generation_manifest.json").exists()

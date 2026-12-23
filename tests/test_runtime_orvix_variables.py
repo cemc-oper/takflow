@@ -103,7 +103,7 @@ def test_carrier_scope_and_explicit_local_declarations(tmp_path, carrier):
     ))
     set_resource_variables(family.add_task("inherited"), TaskResource(time="00:40:00", memory=None))
     set_resource_variables(family.add_task("fixed"), TaskResource(
-        job_type="parallel", queue="batch", nodes=4, requeue=True,
+        job_type="parallel", queue="batch", nodes=4, requeue=False,
     ))
     path = tmp_path / "suite.def"
     engine.save_suite(suite, path)
@@ -113,7 +113,7 @@ def test_carrier_scope_and_explicit_local_declarations(tmp_path, carrier):
     assert "edit QUEUE 'batch'" in parents and "edit MEMORY '8G'" in parents
     assert "edit WALLTIME '00:40:00'" in inherited
     assert "edit QUEUE 'batch'" in fixed and "edit NODES '4'" in fixed
-    assert "edit REQUEUE 'true'" in fixed and "edit REQUEUE " not in inherited
+    assert "edit REQUEUE 'false'" in fixed and "edit REQUEUE " not in inherited
     for key in ("QUEUE", "MEMORY", "NODES", "TASKS_PER_NODE"):
         assert f"edit {key} " not in inherited
     for key in ("ECF_JOB_CMD", "ECF_KILL_CMD", "WCKEY", "ORVIX_SCHEDULER"):
@@ -181,3 +181,32 @@ def test_reconciled_kill_is_a_scoped_ecflow_slurm_override(backend, scheduler, c
     assert all(item not in command for item in ("ECF_PASS", "ECF_RID", "--force", "python"))
     for field in ("NAME", "TRYNO", "HOST", "PORT"):
         assert f'"%ECF_{field}%"' in command
+
+@pytest.mark.parametrize("carrier", ["orvix", "slsubmit6"])
+@pytest.mark.parametrize("scope", ["suite", "family", "task", "conflict"])
+def test_no_requeue_checks_the_declaring_scope_and_task(tmp_path, carrier, scope):
+    engine = WorkflowEngine(EcflowBackend())
+    suite = engine.Suite("suite")
+    set_runtime(suite, SlurmWorkload(project="forecast", submit_carrier=carrier), engine)
+    family = suite.add_family("model")
+    task = family.add_task("forecast")
+    origin = {"suite": suite, "family": family, "task": task, "conflict": family}[scope]
+    if scope == "conflict":
+        origin.add_variable("REQUEUE", "true")
+        task.add_variable("REQUEUE", "false")
+    else:
+        set_resource_variables(origin, TaskResource(requeue=True))
+    output = tmp_path / "suite.def"
+    with pytest.raises(ValueError, match="GEN_SLURM_REQUEUE") as failure:
+        engine.save_suite(suite, output)
+    assert f"REQUEUE declared at {origin.path} " in str(failure.value)
+    assert task.path in str(failure.value)
+    assert not output.exists()
+
+
+def test_donau_does_not_inherit_the_slurm_restriction(tmp_path):
+    engine = WorkflowEngine(EcflowBackend())
+    suite = engine.Suite("s")
+    set_runtime(suite, SlurmWorkload(project="p", scheduler="donau"), engine)
+    set_resource_variables(suite.add_task("d"), TaskResource(requeue=True))
+    engine.save_suite(suite, tmp_path / "s.def")

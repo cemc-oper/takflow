@@ -18,6 +18,10 @@ from takflow.jobspec.render import orvix_directive, slurm_directive
 from takflow.spec.jobspec import load_schema
 
 
+class RequeueConflict(ValueError):
+    """A Slurm template explicitly requested a second retry mechanism."""
+
+
 def _job_resource_spec(
     job_type="serial", *, queue=None, nodes=None, ntasks_per_node=None, time=None,
     memory=None, requeue=None, job_name=None, output=None, error=None,
@@ -56,8 +60,6 @@ def _resource_directive(field: str, variable: str, fallback, mode: str, native_s
     if isinstance(fallback, bool):
         fallback = str(fallback).lower()
     if mode == "ecflow":
-        if field == "requeue" and native_slurm:
-            return f"%include <common/requeue-%{variable}:{fallback or 'unset'}%.h>"
         ref = f"%{variable}%" if fallback is None else f"%{variable}:{fallback}%"
         if native_slurm:
             line = slurm_directive(field, ref, engine_reference=True)
@@ -118,6 +120,12 @@ def _workflow_resource_block(
     lines = []
     for field in CANONICAL_KEYS:
         value = getattr(spec, field)
+        if field == "requeue" and mode == "ecflow" and (native_slurm or spec.scheduler == "slurm"):
+            # ecFlow retries with a new job ID. Never inherit this flag via token substitution.
+            if value:
+                raise RequeueConflict("ecFlow owns retries. Set requeue=false or omit it.")
+            lines.append("#SBATCH --no-requeue" if native_slurm else "#ORVIX requeue=false")
+            continue
         # An empty ecFlow fallback emits key= for Orvix to omit. Keep native
         # Slurm's conditional lines and any explicit (including log) defaults.
         if (mode == "ecflow" and not native_slurm and field in RESOURCE_VARIABLES

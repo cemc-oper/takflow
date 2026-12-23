@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Union
 
 from takflow.flow import Node, NodeType, WorkflowBackend
-from takflow.jobs.submission.variables import ecflow_resource_variables
+from takflow.jobs.submission.variables import check_ecflow_requeue, ecflow_resource_variables
+from takflow.flow.backends.ecflow._job_paths import ecflow_task_variables
 from takflow.flow.backends.ecflow.serializer import (
     Clock,
     DState,
@@ -130,6 +131,8 @@ class EcflowBackend(WorkflowBackend):
         node.raw.add_defstatus(DState.queued)
 
     def save_suite(self, suite: Node, output_path: Path) -> None:
+        for task, variables in ecflow_task_variables(suite):
+            check_ecflow_requeue(task, variables)
         defs = Defs()
         defs.add_suite(suite.raw)
         output_path.parent.mkdir(parents=True, exist_ok=True)

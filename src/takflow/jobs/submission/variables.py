@@ -5,6 +5,7 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from takflow.checks import GenerationCheckReport
 from takflow.flow import NodeType
 from takflow.jobspec import TaskResource
 
@@ -61,6 +62,24 @@ def ecflow_resource_variables(
         if name in edits:
             edits[name] = ecflow_log_value(str(edits[name]))
     return edits
+
+
+def check_ecflow_requeue(task: Node, variables: Mapping[str, str]) -> None:
+    """Report the declaring scope and affected Slurm task, including raw node edits."""
+    if "REQUEUE" not in variables:
+        return
+    if (variables.get("ORVIX_SCHEDULER") != "slurm"
+            and not variables.get("ECF_JOB_CMD", "").startswith("slsubmit6 ")):
+        return
+    # A false task override must not hide an obsolete suite or family policy.
+    source = task
+    while source is not None:
+        if source.raw._variables.get("REQUEUE", "").strip().lower() not in ("", "false", "0", "no", "off"):
+            GenerationCheckReport().fail(
+                "GEN_SLURM_REQUEUE", "definition.save", task.path,
+                f"REQUEUE declared at {source.path} conflicts with ecFlow retries. Set it to false or remove it.",
+            )
+        source = source.parent
 
 
 def set_resource_variables(

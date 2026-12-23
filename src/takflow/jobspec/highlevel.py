@@ -33,7 +33,7 @@ class TaskResource(BaseModel):
     job_name: Optional[str] = None
     output: Optional[str] = None
     error: Optional[str] = None
-    #: None leaves the requeue policy to an applicable default or parent.
+    #: ecFlow Slurm jobs require False or None. Other backends keep their own policy.
     requeue: Optional[bool] = None
 
     _validate_resource_text = field_validator("queue", "time", "memory")(nonblank_resource_text)

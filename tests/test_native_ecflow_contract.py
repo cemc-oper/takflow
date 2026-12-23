@@ -479,7 +479,7 @@ def test_native_shared_resource_header_follows_parent_edits(tmp_path, fallback):
     ))
     set_resource_variables(family.add_task("inherited"), TaskResource(time="00:40:00", memory=None))
     set_resource_variables(family.add_task("fixed"), TaskResource(
-        job_type="parallel", queue="batch", nodes=4, memory="8G", requeue=True,
+        job_type="parallel", queue="batch", nodes=4, memory="8G", requeue=False,
     ))
     path = tmp_path / "suite.def"
     engine.save_suite(suite, path)
@@ -488,6 +488,11 @@ def test_native_shared_resource_header_follows_parent_edits(tmp_path, fallback):
     native_family = defs.find_abs_node("/suite/fcst")
     fields = dict(job_type="parallel", workflow_mode="ecflow", time="06:00:00", requeue=fallback,
                   job_name="trial forecast", output="%ECF_JOBOUT%.%A_%a.%04j.%j%j.out", error="/log path/%%.%j.err")
+    if fallback:
+        for header in (render_slurm_resource_block, render_orvix_resource_block):
+            with pytest.raises(ValueError, match="ecFlow owns retries"):
+                header(**fields)
+        return
     original = ("#!/bin/bash\n" + render_orvix_resource_block(**fields) + "\n"
                 + render_slurm_resource_block(**fields) + "\ntrue\n")
     source.write_text(original)
@@ -516,10 +521,8 @@ def test_native_shared_resource_header_follows_parent_edits(tmp_path, fallback):
         assert len(paths) == 2
         for job in paths:
             fixed = job.name == "fixed.job0"
-            policy = True if fixed else (fallback if state is None else state)
             lines = job.read_text().splitlines()
-            assert lines.count("#SBATCH --no-requeue") == int(policy is False)
-            assert lines.count("# BEGIN include takflow:ecflow/include/common/requeue-false.h") == int(policy is False)
+            assert lines.count("#SBATCH --no-requeue") == 1
             assert "#SBATCH --requeue" not in lines
             expect = {
                 "queue": "batch" if fixed or not attempt else f"batch-{attempt}",
@@ -527,7 +530,7 @@ def test_native_shared_resource_header_follows_parent_edits(tmp_path, fallback):
                 "ntasks-per-node": 32 + attempt, "memory": "8G" if fixed else (f"{8 + attempt}G" if attempt else None),
                 "time": ("06:00:00" if not attempt else f"0{attempt}:10:00") if fixed else "00:40:00",
                 "project": "model",
-                "requeue": None if policy is None else str(policy).lower(), "application": None,
+                "requeue": "false", "application": None,
             }
             for key, value in expect.items():
                 expected = "" if value is None else value

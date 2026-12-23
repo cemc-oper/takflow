@@ -22,7 +22,7 @@ from takflow.checks import (
     preflight_generation,
 )
 from takflow.checks.diagnostics import template_failure
-from takflow.jobs.headers import RESOURCE_TEMPLATE_HELPERS
+from takflow.jobs.headers import RESOURCE_TEMPLATE_HELPERS, RequeueConflict
 from takflow.jobs.lifecycle import SlurmLifecycle, public_slurm_lifecycle
 from takflow.jobs.provenance import (
     job_source,
@@ -362,6 +362,8 @@ def _render_single_job_file(
         raise
     except (TemplateError, TypeError, ValueError, OSError) as error:
         subject, reason = template_failure(relative_path, env, error)
+        if isinstance(error, RequeueConflict):
+            report.fail("GEN_SLURM_REQUEUE", "job.render", relative_path, f"{subject} requests requeue. {error}")
         if file_mode is not None:
             report.failed("GEN_JOB_RENDER", "job.render", subject, reason)
             raise
