@@ -807,7 +807,7 @@ before=$-
     ecflow.Defs(str(definition)).check_job_creation(control)
     assert not control.get_error_msg(), control.get_error_msg()
     job, = (tmp_path / "jobs").rglob("*.job0")
-    assert job.read_text().count("ecf_slurm_start()") == 1
+    assert job.read_text().splitlines().count('ecflow_client --init="$ECF_RID"') == 1
     assert job.read_text().count("ecf_prepare_group()") == 2
     client = put(tmp_path, "bin/ecflow_client", '#!/bin/sh\necho "${1%%=*}"\n', 0o755)
     env = {**os.environ, "PATH": f"{client.parent}:{os.environ['PATH']}"}

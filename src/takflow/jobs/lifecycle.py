@@ -8,7 +8,6 @@ from pathlib import Path
 
 _HEAD = re.compile(r"^%include <common/head\.h>$", re.MULTILINE)
 _TAIL = re.compile(r"^%include <common/tail\.h>$", re.MULTILINE)
-_REQUEUE = "%include <common/slurm_requeue.h>"
 _MPI = "%include <common/slurm_mpi.h>"
 _CALL = re.compile(r"\0takflow:call:(\d+)\0")
 
@@ -57,15 +56,10 @@ class SlurmLifecycle:
             and heads[0].end() < text.find("\0takflow:call:")
             and text.rfind("\0takflow:call:") < tails[-1].start()
         )
-        if managed:
+        if managed and self.resources[0][1] == "parallel":
             before, after = text[:heads[0].start()], text[heads[0].start():]
-            required = [_REQUEUE]
-            if self.resources[0][1] == "parallel":
-                required.append(_MPI)
-            missing = [line for line in required if line not in before.splitlines()]
-            if missing:
-                guard = ['if [ "%ORVIX_SCHEDULER:slurm%" = slurm ]; then', *missing, "fi"]
-                text = before + "\n".join(guard) + "\n" + after
+            guard = ['if [ "%ORVIX_SCHEDULER:slurm%" = slurm ]; then', _MPI, "fi"]
+            text = before + "\n".join(guard) + "\n" + after
 
         def expand(match: re.Match[str]) -> str:
             command = self.calls[int(match[1])]

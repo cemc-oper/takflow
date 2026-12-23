@@ -62,7 +62,7 @@ sleep() { tick=$((tick + 1)); }
 """,
         finish,
     ])
-    settings = dict(SLURM_RESTART_COUNT="0", RESTARTS="0", EFFECTIVE="0", LIVE="idle", HISTORY="ended")
+    settings = dict(LIVE="idle", HISTORY="ended")
     result, calls = run_job(tmp_path, shell=shell, body=body, **(settings | env))
     sent = tmp_path / "sent"
     return result, calls, sent.read_text().splitlines() if sent.exists() else []
@@ -92,7 +92,7 @@ def test_unconfirmed_mpi_exit_never_retries_or_sends_job_kill(tmp_path, change):
 
 
 @pytest.mark.parametrize("change", [
-    "SCRIPT=/other", "RESTARTS=1", "ECF_RID=18", "JOB_ID=18", "EFFECTIVE=unknown",
+    "SCRIPT=/other", "RESTARTS=1", "ECF_RID=18", "JOB_ID=18", "CONTROL_RC=1",
 ])
 def test_mpi_unknown_attempt_never_signals_or_aborts(tmp_path, change):
     result, calls, sent = parallel(tmp_path, finish=change + '; kill -TERM "$$"')
@@ -144,8 +144,8 @@ def test_mpi_already_cancelling_does_not_get_another_signal(tmp_path, state):
     assert calls == ["--init=17", "--abort=trap"] and not sent
 
 
-def test_mpi_requeue_does_not_trigger_ecflow_retry(tmp_path):
-    result, calls, sent = parallel(tmp_path, EFFECTIVE="1", JOB_STATE="REQUEUED")
+def test_mpi_unexpected_requeued_record_is_not_exit_evidence(tmp_path):
+    result, calls, sent = parallel(tmp_path, JOB_STATE="REQUEUED")
     assert result.returncode == 143
-    assert b"abort deferred: requeue=1" in result.stderr
+    assert b"cannot confirm MPI exit" in result.stderr
     assert calls == ["--init=17"] and not sent

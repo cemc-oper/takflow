@@ -3,15 +3,20 @@
 # =============================================================================
 # One MPI workload per allocation. Only ever signal this job, never a step ID.
 ecf_mpi_owner=$$
+ecf_slurm_job="%ECF_JOB%"
 
 ecf_mpi_current() {
-    [ "$SLURM_JOB_ID" = "$ECF_RID" ] && ecf_slurm_record || return 1
-    case " $ecf_record " in *" Restarts=$ecf_restart "*) ;; *) return 1 ;; esac
+    case $SLURM_JOB_ID in ''|0|*[!0-9]*) return 1 ;; esac
+    [ "$SLURM_JOB_ID" = "$ECF_RID" ] || return 1
+    ecf_record=$(timeout -k 1 2 scontrol show job "$SLURM_JOB_ID" -o) || return 1
+    case " $ecf_record " in *" JobId=$SLURM_JOB_ID "*) ;; *) return 1 ;; esac
+    case " $ecf_record " in *" Restarts=0 "*) ;; *) return 1 ;; esac
+    case " $ecf_record " in *" JobState=REQUEUED "*) return 1 ;; esac
     case " $ecf_record " in *" Command=$ecf_slurm_job.submit "*) ;; *) return 1 ;; esac
 }
 
 ecf_mpi_term() {
-    # Slurm may already be cancelling or requeuing the allocation. Never issue
+    # Slurm may already be cancelling the allocation. Never issue
     # a second cancellation or a job-wide KILL from the callback shell.
     ecf_mpi_current || return 1
     case " $ecf_record " in *" JobState=RUNNING "*) ;; *) return 0 ;; esac
@@ -66,7 +71,7 @@ ecf_mpi_wait() {
             ecf_clock && [ $((ecf_deadline - ecf_now)) -gt 5 ] || return 1
         fi
         if ecf_mpi_idle "$1"; then
-            echo "Slurm MPI stopped: rid=$ECF_RID restart=$ecf_restart" >&2
+            echo "Slurm MPI stopped: rid=$ECF_RID restart=0" >&2
             return 0
         fi
         ecf_checks=$((ecf_checks + 1))

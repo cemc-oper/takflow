@@ -28,7 +28,6 @@ ecf_managed=0
 ecf_launching=0
 ecf_pending=0
 ecf_term=0
-ecf_resume=0
 ecf_slurm=0
 ecf_signals='1 2 3 4 5 6 7 8 10 12 13 15'
 ecf_interrupt() {
@@ -70,29 +69,13 @@ ecf_error() {
             fi
             unset ecf_record
             set -x
-            if ! ecf_abort_budget; then
-                echo "ecFlow abort deferred: MPI cleanup deadline reached for $ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
-                exit "$ecf_rc"
-            fi
-        elif [ "$ecf_slurm" = 1 ] && [ "$ecf_term" = 1 ]; then
-            # MPI already refreshed the job and its requeue flag after cleanup.
-            set +x
-            ecf_slurm_record || :
-            unset ecf_record
-            set -x
-        fi
-        if [ "$ecf_slurm" = 1 ] && [ "$ecf_term" = 1 ]; then
-            if [ "$ecf_requeue" != 0 ]; then
-                echo "ecFlow abort deferred: requeue=$ecf_requeue task=$ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
-                exit "$ecf_rc"
-            fi
-            if [ "$ecf_managed" = 1 ] && ! ecf_abort_budget; then
-                echo "ecFlow abort deferred: deadline reached task=$ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
-                exit "$ecf_rc"
-            fi
         fi
         set -- ecflow_client --abort=trap
         if [ "$ecf_managed" = 1 ]; then
+            if ! ecf_abort_budget; then
+                echo "ecFlow abort deferred: deadline reached task=$ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
+                exit "$ecf_rc"
+            fi
             set -- timeout -k 1 "$ecf_abort_seconds" "$@"
         fi
         "$@" || echo "ecFlow abort failed: status=$? task=$ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
@@ -105,19 +88,13 @@ for ecf_signal in $ecf_signals; do
     trap "ecf_interrupt $ecf_signal" "$ecf_signal"
 done
 
-if [ "${ecf_slurm_owner:-}" = "$$" ] && [ "${SLURM_JOB_ID:-0}:${SLURM_RESTART_COUNT:-0}" != 0:0 ]; then
-    ecf_slurm=1
-    set +x
-    if ! ecf_slurm_start; then
-        echo "cannot verify Slurm restart for $ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
-        exit 1
-    fi
-    unset ecf_record
-    set -x
+# ecFlow owns retries. Never run the same attempt twice, even after an operator restart.
+if [ "${SLURM_RESTART_COUNT:-0}" != 0 ]; then
+    echo "refusing Slurm restart for $ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
+    exit 1
 fi
-if [ "$ecf_resume" = 0 ]; then
-    ecflow_client --init="$ECF_RID"
-fi
+if [ "${SLURM_JOB_ID:-0}" != 0 ]; then ecf_slurm=1; fi
+ecflow_client --init="$ECF_RID"
 ecf_phase=running
 # =============================================================================
 # END include takflow:ecflow/include/common/head.h

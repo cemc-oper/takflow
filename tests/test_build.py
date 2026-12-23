@@ -126,7 +126,7 @@ def test_unused_kill_command_does_not_add_runtime_files(tmp_path, resources):
 
 @pytest.mark.parametrize("kind", [
     "serial", "parallel", "local", "donau", "slsubmit6", "custom_head", "custom_tail",
-    "other_include", "commented_head", "explicit_off", "no_header", "no_call", "manual_requeue",
+    "other_include", "commented_head", "explicit_off", "no_header", "no_call",
     "trimmed_tail",
 ])
 def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
@@ -153,8 +153,6 @@ def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
     head = "%include <common/head.h>" if kind != "other_include" else "%include <custom/head.h>"
     if kind == "commented_head":
         head = "# " + head
-    if kind == "manual_requeue":
-        head = "%include <common/slurm_requeue.h>\n" + head
     tail = "%include <common/tail.h>\n"
     if kind == "trimmed_tail":
         # TYM trims the template whitespace between the invocation and the public tail.
@@ -165,10 +163,10 @@ def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
     with application(resources, use_public_resources=True).prepare(data(output, workload=workload)) as ctx:
         build(ctx)
     text = (output / "jobs/on/task.ecf").read_text()
-    enabled = kind in ("serial", "parallel", "manual_requeue", "trimmed_tail")
+    enabled = kind in ("serial", "parallel", "trimmed_tail")
     assert "\0" not in text
     assert text.count("slurm_mpi.h") == int(kind == "parallel")
-    assert text.count("slurm_requeue.h") == int(enabled)
+    assert "slurm_requeue.h" not in text
     assert text.count("%include <common/invoke-%ORVIX_SCHEDULER:slurm%.h>") == 2 * enabled
     assert text.count("%include <common/wait-%ORVIX_SCHEDULER:slurm%.h>") == 2 * enabled
     if kind == "trimmed_tail":
