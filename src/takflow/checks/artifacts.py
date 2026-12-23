@@ -8,12 +8,12 @@ import json
 import os
 from pathlib import Path
 import re
-import shlex
 import shutil
 import stat
 import subprocess
 from tempfile import TemporaryDirectory
 
+from takflow.checks.bash import bash_declaration
 from takflow._files import io_failure_reason
 from takflow.checks.diagnostics import GenerationCheckError, GenerationCheckReport
 from takflow.checks.preflight import check_input_file
@@ -85,7 +85,7 @@ def check_shell_output(
     path: str | Path, *, check_report: GenerationCheckReport | None = None,
     executable: bool = False, stage: str = "job.output", role: str = "job",
 ) -> GenerationCheckReport:
-    """Run an available declared shell's syntax-only mode on concrete scripts."""
+    """Check concrete scripts with Bash in syntax-only mode."""
     report = check_report if check_report is not None else GenerationCheckReport()
     path = check_input_file(path, stage=stage, report=report, executable=executable)
     report.artifact(path, role, stage=stage)
@@ -98,35 +98,18 @@ def check_shell_output(
         return report
     if not text.strip():
         report.fail("GEN_SCRIPT_INVALID", stage, str(path), "generated script is empty")
+    words = bash_declaration(text, str(path), report, stage=stage, ecflow=path.suffix == ".ecf")
     if path.suffix == ".ecf" or "{{" in text or "{%" in text:
         report.unchecked("GEN_RUNTIME_TEMPLATE_UNCHECKED", stage, str(path), "engine directives or runtime template placeholders require native job creation before shell syntax checks")
     else:
-        first = text.splitlines()[0]
-        try:
-            words = shlex.split(first[2:]) if first.startswith("#!") else []
-        except ValueError:
-            words = []
-        if words and Path(words[0]).name == "env":
-            words = words[1:]
-            if words and words[0] == "-S":
-                words = words[1:]
         if len(words) > 1:
             report.unchecked("GEN_SHELL_OPTIONS_UNCHECKED", stage, str(path),
                              "declared interpreter options may change parsing; no startup or command options are executed")
             return report
-        shell = Path(words[0]).name if words else ""
-        executable_path = shutil.which(shell) if shell in {"sh", "bash", "dash", "ksh", "ksh93", "mksh"} else None
-        wrong_ksh_dialect = False
-        if executable_path is not None and shell in {"ksh", "ksh93"} and Path(executable_path).resolve().name in {"mksh", "lksh"}:
-            # Debian's ksh alternative may be mksh, which cannot parse the
-            # Ksh93 syntax used by target applications. It is not a substitute.
-            executable_path = shutil.which("ksh93")
-            wrong_ksh_dialect = executable_path is None
+        shell = "bash"
+        executable_path = shutil.which(shell)
         if executable_path is None:
-            if wrong_ksh_dialect:
-                report.unchecked("GEN_SHELL_DIALECT_UNAVAILABLE", stage, str(path), "installed ksh resolves to mksh/lksh; target Ksh93 syntax was not checked")
-            else:
-                report.unchecked("GEN_SHELL_UNAVAILABLE", stage, str(path), "a supported declared shell interpreter is not available; script was not executed")
+            report.unchecked("GEN_SHELL_UNAVAILABLE", stage, str(path), "Bash is unavailable for syntax checking")
         else:
             filename = str(path.resolve())
             try:

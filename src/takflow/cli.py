@@ -198,7 +198,7 @@ def create_cli(application: Application | Callable[[], Application] | str | None
     @click.option("--mode", type=click.Choice(["ecflow", "takler"]), help="Definition format if it cannot be inferred.")
     @click.option("--parse-definition", "parse", is_flag=True, help="Only read and parse the definition.")
     @click.option("--expand", multiple=True, metavar="TASK", help="Preprocess a selected absolute task path in a temporary directory.")
-    @click.option("--shell", multiple=True, type=click.Path(path_type=str), help="Check a concrete script with its declared shell.")
+    @click.option("--shell", multiple=True, type=click.Path(path_type=str), help="Check a concrete Bash script with bash -n.")
     @click.option("--integrity", is_flag=True, help="Compare recorded files and permissions with the build inventory.")
     @click.pass_context
     def check(context, **options):

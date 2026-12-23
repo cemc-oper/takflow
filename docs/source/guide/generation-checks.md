@@ -17,7 +17,7 @@ takflow check --manifest output/generation_manifest.json --expand /forecast_test
 | --- | --- |
 | `--parse-definition` | 只读指定定义，使用 ecFlow 的 `Defs` 或 takler 的 `build_definition`。也可从清单选择定义。用 `--mode ecflow` 或 `--mode takler` 指定无法从文件名推断的格式。 |
 | `--expand TASK` | 按绝对任务路径在私有临时目录创建一个原生 job。需要清单定位本轮模板与实际选中的 include。可以重复。 |
-| `--shell FILE` | 对具体 Shell 脚本使用声明的解释器和受控环境运行 `-n`。可以重复。仍需引擎处理的模板或缺少解释器会报告未完成。 |
+| `--shell FILE` | 在受控环境用 `bash -n` 检查具体作业或 Bash 片段。非 Bash 声明会报告 `GEN_BASH_REQUIRED`。可以重复。仍需引擎处理的模板或缺少解释器会报告未完成。 |
 | `--integrity` | 按清单核对登记的输出是否存在、固定文件的权限和摘要。敏感文件只比对权限，可更新的 machine 文件允许内容和权限变化。外部 reference 不参与读取。 |
 
 清单随输出树一起移动后，检查按原相对位置读取文件。显式保存到输出根之外的定义仍使用其登记路径。单选 `--definition … --parse-definition` 或 `--shell …` 可以检查失败构建留下的具体文件，无需完整成功清单。检查不会发布或改写清单。

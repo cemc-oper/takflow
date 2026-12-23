@@ -20,10 +20,10 @@ def snapshot(root):
 
 def test_checks_do_not_load_an_application_or_publish_a_manifest(tmp_path):
     cli = create_cli(lambda: pytest.fail("artifact checks initialized an application"))
-    script = put(tmp_path, "job.sh", "#!/bin/sh\ntouch marker\n")
+    script = put(tmp_path, "job.sh", "#!/bin/bash\ntouch marker\n")
     result = CliRunner().invoke(cli, ["--format", "json", "check", "--shell", str(script)])
     assert result.exit_code == 0 and json.loads(result.output)["passed"]
-    script.write_text("#!/bin/sh\nif then\n")
+    script.write_text("#!/bin/bash\nif then\n")
     result = CliRunner().invoke(cli, ["--format", "json", "check", "--shell", str(script)])
     assert result.exit_code == 1 and json.loads(result.output)["checks"][0]["status"] == "failed"
     assert not (tmp_path / "generation_manifest.json").exists()
@@ -33,7 +33,7 @@ def test_checks_do_not_load_an_application_or_publish_a_manifest(tmp_path):
 def test_unavailable_engine_only_affects_selected_checks(tmp_path, monkeypatch):
     import sys
     monkeypatch.setitem(sys.modules, "ecflow", None)
-    script = put(tmp_path, "job.sh", "#!/bin/sh\nexit 7\n")
+    script = put(tmp_path, "job.sh", "#!/bin/bash\nexit 7\n")
     definition = put(tmp_path, "suite.def", "suite suite\nendsuite\n")
     assert check_artifacts(shell=[script]).passed
     result = check_artifacts(definition=definition, parse=True, shell=[script])

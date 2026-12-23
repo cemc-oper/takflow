@@ -4,8 +4,6 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-from pathlib import Path
-import shutil
 
 import pytest
 
@@ -370,7 +368,6 @@ def test_shell_syntax_check_does_not_run_business_commands_or_startup_file(tmp_p
 
 
 @pytest.mark.parametrize("suffix,text,code", [
-    (".sh", "#!/usr/bin/env unavailable-shell\necho valid\n", "GEN_SHELL_UNAVAILABLE"),
     (".sh", "#!/bin/bash\necho '{{ RUNTIME }}'\n", "GEN_RUNTIME_TEMPLATE_UNCHECKED"),
     (".ecf", "#!/bin/bash\n%include <head.h>\n", "GEN_RUNTIME_TEMPLATE_UNCHECKED"),
 ])
@@ -395,28 +392,22 @@ def test_shell_options_are_explicitly_unchecked_and_never_forwarded_as_commands(
     assert not marker.exists()
 
 
-@pytest.mark.skipif(
-    shutil.which("ksh") is None
-    or Path(shutil.which("ksh") or "").resolve().name not in {"mksh", "lksh"}
-    or shutil.which("ksh93") is not None,
-    reason="requires the actual ksh alternative to resolve to mksh/lksh without Ksh93 installed",
-)
-def test_real_mksh_alternative_does_not_qualify_target_ksh93_syntax(tmp_path):
-    script = tmp_path / "target-ksh.sh"
-    script.write_text("#!/bin/ksh\nfunction ns.fn { :; }\n")
+def test_missing_bash_does_not_fall_back_to_another_shell(tmp_path, monkeypatch):
+    script = tmp_path / "runner.sh"
+    script.write_text("#!/usr/bin/env bash\nexit 0\n")
+    monkeypatch.setenv("PATH", "")
     report = check_shell_output(script)
-    assert has_check(report, "GEN_SHELL_DIALECT_UNAVAILABLE", "unchecked")
-    assert not has_check(report, "GEN_SHELL_SYNTAX_VALID", "passed")
+    assert has_check(report, "GEN_SHELL_UNAVAILABLE", "unchecked")
 
 
-@pytest.mark.skipif(shutil.which("mksh") is None, reason="actual mksh is not installed")
-def test_explicit_mksh_still_checks_and_rejects_its_invalid_syntax(tmp_path):
-    script = tmp_path / "declared-mksh.sh"
-    script.write_text("#!/usr/bin/env mksh\nif then\n")
+@pytest.mark.parametrize("shebang", ["#!/bin/ksh", "#!/usr/bin/env -S dash -e", "#!/bin/sh", "#!"])
+def test_non_bash_job_is_rejected_before_runtime_preprocessing(tmp_path, shebang):
+    script = tmp_path / "declared.ecf"
+    script.write_text(f"{shebang}\n%include <common/head.h>\n")
     with pytest.raises(GenerationCheckError) as caught:
         check_shell_output(script)
-    assert_failure(caught.value, "GEN_SCRIPT_SYNTAX", "job.output")
-    assert len(caught.value.report.artifacts) == 1
+    assert_failure(caught.value, "GEN_BASH_REQUIRED", "job.output")
+    assert str(script) in str(caught.value)
 
 
 @pytest.mark.parametrize("kind", ["relative", "input", "output"])
