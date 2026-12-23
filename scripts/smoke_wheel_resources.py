@@ -115,7 +115,7 @@ def main() -> None:
         resources = Path(temporary) / "resources"
         for relative, text in {
             "config/config.sh.j2": "# installed config\n",
-            "jobs/run.sh.j2": ("#!/bin/sh\n%include <common/head.h>\n"
+            "jobs/run.sh.j2": ("#!/bin/bash\n%include <common/head.h>\n"
                                "{{ include_machine('env/runtime.sh') }}\n%include <common/tail.h>\n"),
             "machine/site/env/runtime.sh": "SITE=installed\n",
         }.items():
@@ -134,6 +134,10 @@ def main() -> None:
                 packaged = files("takflow").joinpath("resources", relative).read_bytes()
                 assert packaged and (context.paths.output_root / relative).read_bytes() == packaged
                 assert f"%include <common/{name}>" in job
+            tree = Path(str(files("takflow").joinpath("resources/ecflow/include")))
+            assert any(p.parent != tree / "common" for p in tree.rglob("*.h"))
+            for source in tree.rglob("*.h"):
+                assert (context.paths.ecflow_include / source.relative_to(tree)).read_bytes() == source.read_bytes()
             for relative in ("takler/include/head.sh", "takler/include/tail.sh",
                              "utils/logger.sh", "utils/orvix_functions.sh", "utils/run_functions.sh"):
                 packaged = files("takflow").joinpath("resources", relative).read_bytes()

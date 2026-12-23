@@ -126,7 +126,7 @@ def _script_template_helpers(
             if process_group and workflow == "ecflow":
                 # Monitor mode assigns $! its own PGID. Only enable it for the fork.
                 return (
-                    "%include <common/process_group.h>\n"
+                    "%include <takflow/group.h>\n"
                     "ecf_prepare_group\n"
                     f"(\n:\nset +m\n{invocation}\n) &\n"
                     'ecf_register_group "$!"\n'

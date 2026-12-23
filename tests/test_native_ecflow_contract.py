@@ -194,7 +194,7 @@ set -- owner
     def suite_builder(config, engine):
         suite = engine.Suite(config.workflow_name)
         suite.add_variables({"ECF_FILES": str(output / "jobs/on"),
-                             "ECF_INCLUDE": f"{output}/ecflow/include/common:{output}/config"})
+                             "ECF_INCLUDE": f"{output}/ecflow/include:{output}/ecflow/include/common:{output}/config"})
         suite.add_task("task")
         return suite
 
@@ -331,15 +331,14 @@ def test_native_rebuild_reads_public_head_after_component_override_is_removed(tm
         suite = engine.Suite(config.workflow_name)
         includes = output / "ecflow/include"
         suite.add_variables({"ECF_FILES": str(output / "jobs/on"),
-                             "ECF_INCLUDE": f"{includes}/data:{includes}/common"})
+                             "ECF_INCLUDE": f"{includes}/data:{includes}/common:{includes}"})
         suite.add_task("task")
         return suite
 
     # Both sources map to the path searched by this component's native job.
     app = application(source, suite_builder=suite_builder, use_public_resources=True, resource_entries=(
-        ResourceEntry("ecflow/include/common", "ecflow/include/common"),
+        ResourceEntry("ecflow/include", "ecflow/include"),
         ResourceEntry("ecflow/include/common/head.h", "ecflow/include/data/head.h"),
-        ResourceEntry("ecflow/include/data", "ecflow/include/data"),
     ))
 
     def build_and_expand(destination):
@@ -801,7 +800,8 @@ before=$-
     assert not control.get_error_msg(), control.get_error_msg()
     job, = (tmp_path / "jobs").rglob("*.job0")
     assert job.read_text().splitlines().count('ecflow_client --init="$ECF_RID"') == 1
-    assert job.read_text().count("ecf_prepare_group()") == 2
+    assert job.read_text().count("ecf_prepare_group()") == 1
+    assert job.read_text().count('wait "$ecf_child" || exit "$?"') == 2
     client = put(tmp_path, "bin/ecflow_client", '#!/bin/bash\necho "${1%%=*}"\n', 0o755)
     env = {**os.environ, "PATH": f"{client.parent}:{os.environ['PATH']}"}
     for position, monitor, expected in (

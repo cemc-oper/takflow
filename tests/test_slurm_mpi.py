@@ -36,6 +36,7 @@ case "$HISTORY" in
     none) exit 0 ;;
     foreign) echo '18.0|FAILED|2026-01-02T00:00:00'; exit 0 ;;
     requeued) echo '17|REQUEUED|2026-01-02T00:00:00' ;;
+    malformed) echo '17.0.1|FAILED|2026-01-02T00:00:00'; exit 0 ;;
     running) echo '17.0|RUNNING|Unknown'; exit 0 ;;
     incomplete) echo '17.0|FAILED|Unknown'; exit 0 ;;
     delayed) if [ ! -f pending ]; then touch pending; echo '17.0|RUNNING|Unknown'; exit 0; fi ;;
@@ -46,10 +47,10 @@ echo '17.0|CANCELLED by 1234|2026-01-02T00:00:01'
         path = tmp_path / name
         path.write_text("#!/bin/sh\nset -eu\n" + script)
         path.chmod(0o700)
-    common = files("takflow").joinpath("resources/ecflow/include/common")
+    common = files("takflow").joinpath("resources/ecflow/include/takflow")
     body = "\n".join([
-        common.joinpath("process_group.h").read_text(),
-        common.joinpath("slurm_mpi.h").read_text().replace("%%i", "%i"),
+        common.joinpath("group.h").read_text(),
+        common.joinpath("mpi.h").read_text().replace("%%i", "%i"),
         """ecf_managed=1
 export BATCH_PID=$$
 (exit 0) &
@@ -80,7 +81,7 @@ def test_mpi_term_signals_whole_job_once_then_waits_for_remote_exit(tmp_path, li
 @pytest.mark.parametrize("change", [
     {"LIVE": v} for v in ("foreign", "malformed", "error", "empty", "hung")
 ] + [
-    {"HISTORY": v} for v in ("none", "foreign", "requeued", "error", "running", "incomplete")
+    {"HISTORY": v} for v in ("none", "foreign", "malformed", "requeued", "error", "running", "incomplete")
 ])
 def test_unconfirmed_mpi_exit_never_retries_or_sends_job_kill(tmp_path, change):
     result, calls, sent = parallel(tmp_path, **change)

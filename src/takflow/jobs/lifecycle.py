@@ -128,10 +128,13 @@ class JobLifecycle:
             "condition": None if reason else "ORVIX_SCHEDULER=slurm",
             "reason": reason,
         }
-        if not reason and resource.job_type == "parallel":
-            start = next(at for name, at in _public_includes(text) if name == "<common/head.h>")
-            guard = 'if [ "%ORVIX_SCHEDULER:slurm%" = slurm ]; then\n%include <common/slurm_mpi.h>\nfi\n'
-            text = text[:start] + guard + text[start:]
+        if not reason:
+            head = next(at for name, at in _public_includes(text) if name == "<common/head.h>")
+            end = text.index("\n", head) + 1
+            runtime = ['if [[ "%ORVIX_SCHEDULER:slurm%" == slurm ]]; then', "%include <takflow/group.h>"]
+            if resource.job_type == "parallel":
+                runtime.append("%include <takflow/mpi.h>")
+            text = text[:end] + "\n".join(runtime) + "\nfi\n" + text[end:]
 
         def expand(match: re.Match[str]) -> str:
             if match[1] == "resource":

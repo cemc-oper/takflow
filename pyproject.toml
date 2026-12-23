@@ -52,7 +52,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 takflow = [
     "resources/ecflow/*.sh",
-    "resources/ecflow/include/common/*.h",
+    "resources/ecflow/include/**/*.h",
     "resources/takler/include/*.sh",
     "resources/utils/*.sh",
     "spec/**/*.json",

@@ -270,7 +270,7 @@ def test_process_group_remains_explicit_outside_public_slurm_jobs(tmp_path):
                                 workflow=workflow)
             assert "process_group.h" not in default
             if workflow == "ecflow":
-                assert "%include <common/process_group.h>" in rendered
+                assert "%include <takflow/group.h>" in rendered
                 assert 'wait "$ecf_child" || exit "$?"' in rendered
             else:
                 assert rendered == default
@@ -326,12 +326,13 @@ esac
     rendered, output = render(
         tmp_path, body, mode, template="{{ invoke_script('scripts/business.sh', process_group=true) }}"
     )
-    headers = files("takflow").joinpath("resources/ecflow/include/common")
+    headers = files("takflow").joinpath("resources/ecflow/include")
     job = tmp_path / "job"
-    source = "\n".join([headers.joinpath("head.h").read_text(),
-                        rendered.replace("%include <common/process_group.h>",
-                                         headers.joinpath("process_group.h").read_text()),
-                        headers.joinpath("tail.h").read_text()])
+    source = "\n".join([headers.joinpath("common/head.h").read_text().replace(
+                            "%include <takflow/attempt.h>", headers.joinpath("takflow/attempt.h").read_text()),
+                        rendered.replace("%include <takflow/group.h>",
+                                         headers.joinpath("takflow/group.h").read_text()),
+                        headers.joinpath("common/tail.h").read_text()])
     job.write_text("\n".join(line for line in source.splitlines() if line not in ("%nopp", "%end")))
     client = tmp_path / "ecflow_client"
     client.write_text("""#!/bin/sh

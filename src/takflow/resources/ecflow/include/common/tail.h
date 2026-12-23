@@ -1,11 +1,11 @@
 # =============================================================================
 # BEGIN include takflow:ecflow/include/common/tail.h
 # =============================================================================
-# 等待后台进程并向 ecFlow 报告作业完成。
+# Business calls have already checked their own exit codes. Drain any auxiliary jobs.
 wait || exit "$?"
 ecf_phase=complete
 ecflow_client --complete
-trap - 0
+trap - EXIT
 date || :
 exit 0
 # =============================================================================
