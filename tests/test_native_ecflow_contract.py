@@ -885,7 +885,8 @@ echo after-work
         return suite
 
     app = application(source, suite_builder=suite_builder, use_public_resources=True)
-    workload = {"workload_type": "slurm", "project": "test", "scheduler": scheduler}
+    workload = ({"workload_type": "shell", "submit_carrier": "orvix"} if scheduler == "local" else
+                {"workload_type": "slurm", "project": "test", "scheduler": scheduler})
     with app.prepare(data(output, invoke=mode, machine_name=None, workload=workload)) as context:
         definition = ecflow.Defs(str(build(context).workflow_output))
     return definition, script
@@ -909,8 +910,45 @@ def test_native_shared_orvix_job(tmp_path, mode, kind, scheduler):
         submit = task.find_parent_variable_sub_value("ECF_JOB_CMD")
         assert_command_argv(submit, "orvix", "submit", "--scheduler", selected, job)
         subprocess.run(["bash", "-n", job], check=True)
-        assert job.read_text().splitlines().count('wait "$ecf_child" || exit "$?"') == 2
+        lines = job.read_text().splitlines()
+        assert f"#ORVIX scheduler={selected}" in lines
+        assert "#ORVIX requeue=false" in lines
+        assert lines.count('wait "$ecf_child" || exit "$?"') == 2
+        kill = task.find_parent_variable_sub_value("ECF_KILL_CMD")
+        if selected == "slurm":
+            assert "orvix_ecflow_kill.sh" in kill
+        else:
+            assert_command_argv(kill, "orvix", "kill", str(job) + ".info.yaml")
         _run_shared_job(job, selected)
+
+
+def test_native_local_default_can_switch_to_either_queue(tmp_path):
+    definition, script = _mixed_orvix_jobs(tmp_path, "inline", "serial", "local")
+    original = script.read_bytes()
+    task = definition.find_abs_node("/test_workflow/host/shared")
+    helper = tmp_path / "workflow/utils/orvix_ecflow_kill.sh"
+    assert helper.is_file()
+    helper.write_text('echo "$@" > "$RECORD"\n')
+    record = tmp_path / "args"
+    for selected in ("slurm", "donau", "local"):
+        task.add_variable("ORVIX_SCHEDULER", selected)
+        control = ecflow.JobCreationCtrl()
+        control.set_dir_for_job_creation(str(tmp_path / "jobs"))
+        definition.check_job_creation(control)
+        assert not control.get_error_msg(), control.get_error_msg()
+        job, = (tmp_path / "jobs").rglob("host/shared.job0")
+        assert f"#ORVIX scheduler={selected}" in job.read_text().splitlines()
+        assert "#ORVIX requeue=false" in job.read_text().splitlines()
+        assert script.read_bytes() == original
+        kill = task.find_parent_variable_sub_value("ECF_KILL_CMD")
+        if selected == "slurm":
+            subprocess.run(["/bin/sh", "-ec", kill], env={"PATH": "/bin", "RECORD": str(record)}, check=True)
+            assert record.read_text().startswith(f"--info {job}.info.yaml --host ")
+        else:
+            assert_command_argv(kill, "orvix", "kill", str(job) + ".info.yaml")
+    task.add_variable("ORVIX_SCHEDULER", "unknown")
+    command = task.find_parent_variable_sub_value("ECF_KILL_CMD")
+    assert subprocess.run(["/bin/sh", "-ec", command], env={"PATH": "/dev/null"}).returncode == 2
 
 
 def _run_shared_job(job, scheduler):

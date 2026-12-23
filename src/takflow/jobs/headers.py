@@ -120,7 +120,7 @@ def _workflow_resource_block(
     lines = []
     for field in CANONICAL_KEYS:
         value = getattr(spec, field)
-        if field == "requeue" and mode == "ecflow" and (native_slurm or spec.scheduler == "slurm"):
+        if field == "requeue" and mode == "ecflow":
             # ecFlow retries with a new job ID. Never inherit this flag via token substitution.
             if value:
                 raise RequeueConflict("ecFlow owns retries. Set requeue=false or omit it.")
@@ -144,6 +144,10 @@ def _workflow_resource_block(
         if native_slurm:
             line = slurm_directive(field, value, engine_reference=engine)
         elif field == "scheduler":
+            # The same file can serve a queue and a Local task. A standalone
+            # header without a runtime declaration keeps its original default.
+            if mode == "ecflow":
+                value = f"%ORVIX_SCHEDULER:{value}%"
             line = f"#ORVIX scheduler={value}"
         else:
             line = orvix_directive(field, value)

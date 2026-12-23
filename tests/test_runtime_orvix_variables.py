@@ -144,7 +144,7 @@ def test_built_local_tasks_switch_to_direct_orvix_kill_under_parallel_family(tmp
     local, parallel = tasks.split("task forecast\n")
     assert parents.count(RECONCILED_KILL_CMD) == 1
     assert "edit ORVIX_SCHEDULER 'local'" in local
-    assert """edit ECF_KILL_CMD 'orvix kill "%ECF_JOB%.info.yaml"'""" in local
+    assert RECONCILED_KILL_CMD in local
     assert "edit ECF_KILL_CMD" not in parallel
     # The standard build must not affect the next independent engine.
     standalone = build_suite(ctx.config, WorkflowEngine(EcflowBackend()))
@@ -153,12 +153,12 @@ def test_built_local_tasks_switch_to_direct_orvix_kill_under_parallel_family(tmp
 
 @pytest.mark.parametrize("backend,scheduler,carrier,enabled", [
     ("ecflow", "slurm", "orvix", True),
-    ("ecflow", "donau", "orvix", False),
+    ("ecflow", "donau", "orvix", True),
     ("ecflow", "slurm", "slsubmit6", False),
-    ("ecflow", "local", "orvix", False),
+    ("ecflow", "local", "orvix", True),
     ("takler", "slurm", "orvix", False),
 ])
-def test_reconciled_kill_is_a_scoped_ecflow_slurm_override(backend, scheduler, carrier, enabled):
+def test_reconciled_kill_is_a_scoped_ecflow_orvix_override(backend, scheduler, carrier, enabled):
     from types import SimpleNamespace
 
     from takflow.config import ShellWorkload
@@ -176,8 +176,9 @@ def test_reconciled_kill_is_a_scoped_ecflow_slurm_override(backend, scheduler, c
         return
     assert list(edits) == ["ECF_KILL_CMD"]
     command = edits["ECF_KILL_CMD"]
-    assert command.startswith('bash %OUTPUT_REPO_BASE%/utils/orvix_ecflow_kill.sh --info "%ECF_JOB%.info.yaml" ')
-    assert command.endswith('>> "%ECF_JOB%.kill" 2>&1')
+    assert command.startswith('case "%ORVIX_SCHEDULER%" in slurm) ')
+    assert 'bash %OUTPUT_REPO_BASE%/utils/orvix_ecflow_kill.sh --info "%ECF_JOB%.info.yaml"' in command
+    assert '>> "%ECF_JOB%.kill" 2>&1 ;; local|donau) orvix kill "%ECF_JOB%.info.yaml"' in command
     assert all(item not in command for item in ("ECF_PASS", "ECF_RID", "--force", "python"))
     for field in ("NAME", "TRYNO", "HOST", "PORT"):
         assert f'"%ECF_{field}%"' in command

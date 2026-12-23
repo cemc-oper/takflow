@@ -92,9 +92,14 @@ def enable_kill(context):
     set_runtime(context.suite, context.config.workload, context.suite.engine)
 
 
-def test_kill_runs_from_build_output_without_takflow(tmp_path, resources):
+@pytest.mark.parametrize("workload", [
+    {"workload_type": "slurm", "project": "test"},
+    {"workload_type": "slurm", "scheduler": "donau", "project": "test"},
+    {"workload_type": "shell", "submit_carrier": "orvix"},
+])
+def test_kill_runs_from_build_output_without_takflow(tmp_path, resources, workload):
     output = tmp_path / "build with spaces"
-    raw = data(output, workload={"workload_type": "slurm", "project": "test"})
+    raw = data(output, workload=workload)
     with application(resources).prepare(raw) as context:
         result = build(context, before_save=enable_kill)
         manifest = json.loads(result.manifest_path.read_text())
@@ -148,7 +153,7 @@ def test_managed_job_requires_public_orvix_lifecycle(tmp_path, resources, kind):
     if kind == "unused_header":
         header = '{% set unused = render_orvix_resource_block() %}#ORVIX scheduler=slurm'
     if kind == "modified_header":
-        header = '{{ render_orvix_resource_block() | replace("scheduler=slurm", "scheduler=slurm ") }}'
+        header = '{{ render_orvix_resource_block() | replace("scheduler=", "scheduler= ") }}'
     call = '{{ invoke_script("scripts/on/task.sh") }}'
     if kind == "no_call":
         call = ":"

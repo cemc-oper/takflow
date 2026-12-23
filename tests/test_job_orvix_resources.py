@@ -235,7 +235,7 @@ def test_ecflow_template_validates_inputs_before_binding_node_variables(tmp_path
 def test_orvix_missing_resources_use_single_ecflow_references():
     header = render_orvix_resource_block(job_type="parallel", workflow_mode="ecflow", exclusive=True)
     assert header.splitlines() == [
-        "#ORVIX scheduler=slurm", '#ORVIX job-name="%JOB_NAME:%"',
+        "#ORVIX scheduler=%ORVIX_SCHEDULER:slurm%", '#ORVIX job-name="%JOB_NAME:%"',
         '#ORVIX output="%JOB_OUTPUT:%"', '#ORVIX error="%JOB_ERROR:%"',
         "#ORVIX nodes=%NODES:%", "#ORVIX ntasks-per-node=%TASKS_PER_NODE:%",
         "#ORVIX time=%WALLTIME:%", "#ORVIX queue=%QUEUE:normal%",

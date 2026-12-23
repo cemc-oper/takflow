@@ -50,12 +50,7 @@ def set_runtime(
 
 def set_reconciled_kill(node: Node, workload_config: WorkloadType) -> None:
     """Compatibility helper for workflows that opted in before set_runtime did this."""
-    if (
-        node.engine.backend_type == "ecflow"
-        and workload_config.workload_type == "slurm"
-        and workload_config.submit_carrier == "orvix"
-        and workload_config.scheduler == "slurm"
-    ):
+    if node.engine.backend_type == "ecflow" and workload_config.submit_carrier == "orvix":
         node.add_variable("ECF_KILL_CMD", RECONCILED_KILL_CMD)
 
 
