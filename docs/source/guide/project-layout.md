@@ -15,8 +15,8 @@
 │   └── credential.sh              可选凭证，0600
 ├── jobs/                          渲染后的作业脚本，0755（见 3. 运行脚本）
 ├── scripts/                       复制的业务脚本（external 模式在运行期执行）
-├── utils/                         日志、运行与提交辅助函数
-├── ecflow/include/                ecFlow 头尾与站点 include（ecFlow 模式）
+├── utils/                         日志、运行辅助函数和按需发布的取消脚本
+├── ecflow/include/                ecFlow 公共头尾、框架私有资源与站点 include
 ├── takler/include/                takler 头尾 include（takler 模式）
 ├── machine/<name>/                所选站点片段，或登记为外部引用
 ├── <workflow>.def                 ecFlow definition，0644
@@ -40,8 +40,9 @@
 | `copied` | 本轮从资源层复制 | 业务脚本、include、machine 片段 |
 | `reference` | 只登记引用，不复制 | 显式外部 `machine_dir` 的片段 |
 
-`copied` 与 `reference` 均标记 `mutable`，允许构建后更新；`reference` 的摘要只是构建时观察，
-不冻结运行时内容。凭证及 `mode=0o600` 的产物只登记角色、路径与权限，不记录正文或 sha256。
+`copied` 说明文件由资源阶段复制。普通 include、脚本和取消命令按清单核对权限与摘要。
+选定的 machine 文件标为 `mutable`，可在构建后调整。外部 `reference` 的摘要只反映构建时的内容。
+凭证等敏感产物只登记角色、路径与权限，不记录正文或 sha256。
 
 权限规则：显式 `executable=True` 的文件 0755，普通文件 0644，目录 0755；覆盖已有文件同样设置
 精确权限，不受 umask 影响。生成的 JSON 等原生格式不插入注释品牌头，品牌信息由保存阶段写出。
@@ -55,6 +56,33 @@ flush + fsync 后用 `os.replace` 原子替换。分步生成、失败构建都�
 清单包含本轮结果、包/解释器/jobspec 与 pin 版本、实际库模块摘要、资源层和产物来源。
 `config_fingerprint.scope=public-generation-options` 只摘要模式、流程名、脚本模式和组件等公开选项，
 不摘要整份原始配置、变量值或凭证；它不代表完整科学配置身份，科学变化需通过实际产物和消费者对照审查。
+
+## 升级和回退 ecFlow 作业
+
+1. **调整模板。** 作业包装、内嵌脚本和当前作用域加载的片段使用 Bash。其他解释器的程序用
+   `external` 独立执行。用一次公共 head、若干独占一行的 `invoke_script()` 和一次公共 tail。
+   删除 `process_group` 参数及手工拼接的启动、等待和重排片段。跳过某步时在该步业务脚本中
+   `exit 0`，父作业会继续执行后面的调用。见[脚本生成](jobs.md)。
+2. **检查重试设置。** 对 ecFlow 的 Slurm 作业移除请求自动重排的配置，核对任务继承的
+   `ECF_TRIES`。确认提交脚本只有一条 `#SBATCH --no-requeue`。运行中的业务由作业回调。
+   在 ecFlow 服务用户环境检查[排队取消所需的 Orvix 与 Bash](reconcile.md)。
+3. **重新构建。** 用干净源码打包框架和应用，避免旧 `build/lib` 把已删除的文件带入 wheel。
+   在新输出目录做一次完整构建，按目录发布 `ecflow/include`，保留其中由框架装配的
+   `takflow/`。检查 `generation_manifest.json` 的 `job_lifecycles`。应由框架管理的模板，
+   `header_layers` 的两项均为 `takflow`，`condition` 为 `ORVIX_SCHEDULER=slurm`。
+   若来源不符，检查应用资源层和未跟踪的旧头尾，确认有意覆盖的作业如何自行收尾。
+4. **检查后切换。** 在有原生 ecFlow 绑定的构建环境中，将 `OUTPUT_REPO_BASE` 指向本轮输出，
+   `TASK_PATH` 设为任务绝对路径。各选一项串行和并行任务运行下列命令。
+
+```bash
+takflow check --manifest "$OUTPUT_REPO_BASE/generation_manifest.json" \
+  --integrity --parse-definition --expand "$TASK_PATH"
+```
+
+切换时让已有尝试继续使用原目录，保留原始 job、提交记录和日志。将定义、配置、作业、
+完整 include、业务脚本和 `utils/` 作为一套交付，核对定义中的实际路径后再加载。
+需要回退时恢复上一套完整目录、对应定义和匹配的运行工具。单独替换头尾可能使旧作业引用
+已移除的片段。核验尚未结束的尝试时，使用[该次提交的原始记录](reconcile.md)。
 
 ## 交付边界
 

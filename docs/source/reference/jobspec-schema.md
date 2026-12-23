@@ -42,6 +42,9 @@ nodelist, job_type, memory, dependency, requeue
 数值转换，避免 Go 侧与 Python 侧各自解析产生漂移；带类型的易用性由上层
 `TaskResource`（见 [作业资源描述](../guide/jobspec.md)）提供。
 
+上面的默认值属于通用 JobSpec。使用 ecFlow 提交到 Slurm 时，TakFlow 在资源头中明确关闭
+自动重排，重试次数由 ecFlow 决定。见[提交指令](../guide/jobspec.md)。
+
 ## 脚本参数规则
 
 `x-orvix-argument` 决定能否省略参数，只有 `exclusive` 支持裸键。

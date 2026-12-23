@@ -38,6 +38,7 @@ prepare 的加载/校验失败继续使用配置校验异常；这时尚未开�
 | mode / output_root / workflow_output | 有效模式、绝对输出根、definition或runner位置 |
 | stages: list[StageResult] | name/status/reason/skipped_outputs；passed、failed、skipped、not_run |
 | artifacts: list[BuildArtifact] | 路径、角色、负责阶段、generated/copied/reference、mode、sha256、来源、mutable/sensitive |
+| job_lifecycles | 按作业相对路径记录调用次数、资源、头尾来源和进程组启用条件。未接管的原因见[作业执行边界](jobs.md) |
 | diagnostics | 保留生成检查的 code/stage/object/reason/status 及配置校验的 code/path/reason/stage，无原始配置或异常正文 |
 | generation | 现有低层 GenerationResult，供薄适配读取output_path/suite，不进入JSON报告 |
 | manifest_path | 只有完整成功发布后存在，其他调用为None |
