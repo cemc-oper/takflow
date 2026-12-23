@@ -45,6 +45,7 @@ class BuildResult:
     stages: list[StageResult] = field(default_factory=lambda: [StageResult(name) for name in STAGES])
     artifacts: list[BuildArtifact] = field(default_factory=list)
     diagnostics: list[dict[str, Any]] = field(default_factory=list)
+    job_lifecycles: dict[str, dict] = field(default_factory=dict)
     generation: GenerationResult | None = field(default=None, repr=False)
 
     def as_dict(self) -> dict[str, Any]:
@@ -58,6 +59,7 @@ class BuildResult:
             "artifacts": [{key: value for key, value in asdict(item).items()
                            if not (item.sensitive and key == "sha256")} for item in self.artifacts],
             "diagnostics": list(self.diagnostics),
+            "job_lifecycles": dict(self.job_lifecycles),
         }
 
 

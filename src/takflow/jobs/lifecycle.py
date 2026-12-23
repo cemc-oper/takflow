@@ -1,69 +1,145 @@
-"""Bind generated business invocations to TakFlow's public Slurm lifecycle."""
+"""Choose the execution policy for a rendered job from its effective resources."""
 from __future__ import annotations
 
-import re
+from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
+import re
+import warnings
 
 
-_HEAD = re.compile(r"^%include <common/head\.h>$", re.MULTILINE)
-_TAIL = re.compile(r"^%include <common/tail\.h>$", re.MULTILINE)
-_MPI = "%include <common/slurm_mpi.h>"
-_CALL = re.compile(r"\0takflow:call:(\d+)\0")
+class LifecycleConflict(ValueError):
+    """A public job cannot safely combine the selected execution policies."""
 
 
-def public_slurm_lifecycle(config, output: Path) -> bool:
-    """A custom head or tail owns its traps. Do not combine two lifecycle implementations."""
-    workload = config.workload
-    if (config.workflow_mode != "ecflow" or workload.workload_type != "slurm"
-            or workload.submit_carrier != "orvix" or workload.scheduler != "slurm"):
-        return False
-    common = "ecflow/include/common"
-    public = files("takflow").joinpath("resources", common)
-    for name in ("head.h", "tail.h"):
-        path = output / common / name
-        if not path.is_file() or path.read_bytes() != public.joinpath(name).read_bytes():
-            return False
-    return True
+@dataclass(frozen=True)
+class Resources:
+    carrier: str
+    scheduler: str
+    job_type: str
 
 
-class SlurmLifecycle:
-    """One Jinja render, including its nested resource and script templates."""
+def header_layers(output: Path, sources, layers, entries) -> dict[str, str]:
+    """Use actual copy origins, or resolve the same mappings for a separate job stage."""
+    owners = {}
+    package = Path(str(files("takflow").joinpath("resources")))
+    for name in ("head", "tail"):
+        path = Path(f"ecflow/include/common/{name}.h")
+        if str(output / path) in sources:
+            owner = sources[str(output / path)].get("layer", "generated")
+        else:
+            owner = "unavailable"
+            for layer, root in layers:
+                for src, dest in entries:
+                    if path.is_relative_to(dest) and (root / src / path.relative_to(dest)).is_file():
+                        owner = layer
+        if owner == "takflow" and dict(layers).get(owner) != package:
+            raise LifecycleConflict("The takflow layer name is reserved for the packaged resources.")
+        owners[name] = owner
+    return owners
 
-    def __init__(self):
-        self.resources: list[tuple[str, str]] = []
+
+# Only tokens emitted by the Jinja helpers are expanded. Inline contents stay
+# opaque and a header assigned to an unused Jinja variable does not count.
+_TOKEN = re.compile(r"\0takflow:(call|resource):(\d+)\0")
+
+
+def _public_includes(text: str):
+    """Read native directives outside literal blocks."""
+    literal = False
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        words = line.split()
+        if words[:1] == ["%end"]:
+            literal = False
+        elif words[:1] in (["%nopp"], ["%comment"], ["%manual"]):
+            literal = True
+        elif not literal and words[:1] == ["%include"] and len(words) == 2:
+            yield words[1], offset
+        offset += len(line)
+
+
+class JobLifecycle:
+    """One render, including nested resource templates and all business calls."""
+
+    def __init__(self, config, owners):
+        self.config = config
+        self.owners = owners
+        self.resources: list[Resources] = []
         self.calls: list[str] = []
 
-    def invocation(self, command: str) -> str:
-        # Keep inline scripts opaque. Never interpret their contents as a job header,
-        # an ecFlow include or a second invocation when deciding how to run them.
-        self.calls.append(command)
-        # Preserve the invocation's final newline even when a following Jinja
-        # tag strips the template whitespace before a public include.
-        return f"\0takflow:call:{len(self.calls) - 1}\0\n"
+    def resource(self, block: str, carrier: str, values) -> str:
+        self.resources.append(Resources(carrier, values["scheduler"], values.get("job_type", "serial")))
+        return f"\0takflow:resource:{len(self.resources) - 1}\0{block}"
 
-    def render(self, text: str) -> str:
-        if not self.calls:
-            return text
-        # Native includes resolve after the task has inherited its scheduler. A
-        # Local task may share its template with a Slurm task in the same suite.
-        heads = list(_HEAD.finditer(text))
-        tails = list(_TAIL.finditer(text))
-        managed = (
-            self.resources in ([("slurm", "serial")], [("slurm", "parallel")])
-            and len(heads) == 1 and tails
-            and "#ORVIX scheduler=slurm" in text[:heads[0].start()].splitlines()
-            and heads[0].end() < text.find("\0takflow:call:")
-            and text.rfind("\0takflow:call:") < tails[-1].start()
-        )
-        if managed and self.resources[0][1] == "parallel":
-            before, after = text[:heads[0].start()], text[heads[0].start():]
-            guard = ['if [ "%ORVIX_SCHEDULER:slurm%" = slurm ]; then', _MPI, "fi"]
-            text = before + "\n".join(guard) + "\n" + after
+    def invocation(self, command: str) -> str:
+        self.calls.append(command)
+        # Preserve a line break even when a following Jinja tag strips whitespace.
+        token = f"\0takflow:call:{len(self.calls) - 1}\0"
+        if self.config.workflow_mode != "ecflow" and self.config.script_invoke_mode != "inline":
+            return token
+        return token + "\n"
+
+    def _foreground_reason(self, text, calls, headers, resource):
+        if not calls:
+            return "no-invocation"
+        if self.config.workflow_mode != "ecflow":
+            return "non-ecflow"
+        if resource is None:
+            return "no-resource-declaration"
+        workload = self.config.workload
+        if (workload.workload_type != "slurm" or workload.submit_carrier != "orvix"
+                or resource.carrier != "orvix"):
+            return "other-carrier"
+        if resource.scheduler != "slurm" or workload.scheduler != "slurm":
+            return "other-scheduler"
+        includes = list(_public_includes(text))
+        heads = [at for name, at in includes if name == "<common/head.h>"]
+        tails = [at for name, at in includes if name == "<common/tail.h>"]
+        if not heads or not tails:
+            return "application-includes"
+        if self.owners != {"head": "takflow", "tail": "takflow"}:
+            return "application-resources"
+        if not (len(heads) == len(tails) == 1
+                and headers[0].start() < heads[0] < calls[0].start() < tails[0]
+                and calls[-1].end() < tails[0]):
+            raise LifecycleConflict("Use one resource declaration, one public head, the business calls and one tail, "
+                                    "in that order. Use exit 0 in the business script to skip work.")
+        return None
+
+    def render(self, text: str):
+        tokens = list(_TOKEN.finditer(text))
+        headers = [m for m in tokens if m[1] == "resource"]
+        calls = [m for m in tokens if m[1] == "call"]
+        if len(headers) > 1 and calls:
+            raise LifecycleConflict("Declare only one resource header for a job with business calls.")
+        resource = self.resources[int(headers[0][2])] if headers else None
+        reason = self._foreground_reason(text, calls, headers, resource)
+        if reason == "application-resources":
+            warnings.warn(f"Application owns ecFlow callbacks for {self.owners}. "
+                          "TakFlow Slurm cleanup is disabled for these resources.", stacklevel=2)
+        record = {
+            "mode": self.config.script_invoke_mode if calls else None,
+            "calls": len(calls),
+            "carrier": resource.carrier if resource else None,
+            "scheduler": resource.scheduler if resource else None,
+            "job_type": resource.job_type if resource else None,
+            "header_layers": self.owners,
+            "condition": None if reason else "ORVIX_SCHEDULER=slurm",
+            "reason": reason,
+        }
+        if not reason and resource.job_type == "parallel":
+            start = next(at for name, at in _public_includes(text) if name == "<common/head.h>")
+            guard = 'if [ "%ORVIX_SCHEDULER:slurm%" = slurm ]; then\n%include <common/slurm_mpi.h>\nfi\n'
+            text = text[:start] + guard + text[start:]
 
         def expand(match: re.Match[str]) -> str:
-            command = self.calls[int(match[1])]
-            if not managed:
+            if match[1] == "resource":
+                return ""
+            command = self.calls[int(match[2])]
+            if reason == "non-ecflow" and record["mode"] != "inline":
+                return command
+            if reason:
                 return f"(\n:\n{command}\n)"
             return (
                 "%include <common/invoke-%ORVIX_SCHEDULER:slurm%.h>\n"
@@ -71,4 +147,4 @@ class SlurmLifecycle:
                 "%include <common/wait-%ORVIX_SCHEDULER:slurm%.h>"
             )
 
-        return _CALL.sub(expand, text)
+        return _TOKEN.sub(expand, text), record

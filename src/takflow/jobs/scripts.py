@@ -120,9 +120,9 @@ def _script_template_helpers(
                 invocation = '"${OUTPUT_REPO_BASE}"/' + shlex.quote(script_path)
             if args:
                 invocation += f" {arguments}"
+        if process_group is None and (lifecycle := context.get("_job_lifecycle")):
+            return lifecycle.invocation(invocation)
         if inline or workflow == "ecflow":
-            if process_group is None and (lifecycle := context.get("_slurm_lifecycle")):
-                return lifecycle.invocation(invocation)
             if process_group and workflow == "ecflow":
                 # Monitor mode assigns $! its own PGID. Only enable it for the fork.
                 return (

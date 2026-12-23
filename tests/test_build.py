@@ -127,7 +127,7 @@ def test_unused_kill_command_does_not_add_runtime_files(tmp_path, resources):
 @pytest.mark.parametrize("kind", [
     "serial", "parallel", "local", "donau", "slsubmit6", "custom_head", "custom_tail",
     "other_include", "commented_head", "explicit_off", "no_header", "no_call",
-    "trimmed_tail",
+    "trimmed_tail", "spaced", "unused_header", "modified_header", "literal",
 ])
 def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
     output = tmp_path / "workflow"
@@ -145,6 +145,10 @@ def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
         header = '{{ render_orvix_resource_block(scheduler="local") }}'
     if kind == "no_header":
         header = ""
+    if kind == "unused_header":
+        header = '{% set unused = render_orvix_resource_block() %}#ORVIX scheduler=slurm'
+    if kind == "modified_header":
+        header = '{{ render_orvix_resource_block() | replace("scheduler=slurm", "scheduler=slurm ") }}'
     call = '{{ invoke_script("scripts/on/task.sh") }}'
     if kind == "explicit_off":
         call = call.replace('")', '", process_group=false)')
@@ -154,6 +158,11 @@ def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
     if kind == "commented_head":
         head = "# " + head
     tail = "%include <common/tail.h>\n"
+    if kind == "spaced":
+        head += "  "
+        tail = tail.rstrip() + " \t\n"
+    if kind == "literal":
+        head += "\n%nopp\n%include <common/head.h>\n%end"
     if kind == "trimmed_tail":
         # TYM trims the template whitespace between the invocation and the public tail.
         tail = "{%- if config.workflow_mode == 'ecflow' %}\n" + tail + "{%- endif %}"
@@ -161,17 +170,60 @@ def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
     # These bytes live inside the protected business script, never in the job wrapper.
     put(resources, "scripts/on/task.sh", "#!/bin/bash\n%include <common/head.h>\nexit 7\n")
     with application(resources, use_public_resources=True).prepare(data(output, workload=workload)) as ctx:
-        build(ctx)
+        result = build(ctx)
+        manifest = json.loads(result.manifest_path.read_text())
+        record = manifest["job_lifecycles"]["jobs/on/task.ecf"]
+        assert run_stage(ctx, "job").job_lifecycles == manifest["job_lifecycles"]
     text = (output / "jobs/on/task.ecf").read_text()
-    enabled = kind in ("serial", "parallel", "trimmed_tail")
+    enabled = kind in ("serial", "parallel", "trimmed_tail", "spaced", "modified_header", "literal")
     assert "\0" not in text
-    assert text.count("slurm_mpi.h") == int(kind == "parallel")
-    assert "slurm_requeue.h" not in text
-    assert text.count("%include <common/invoke-%ORVIX_SCHEDULER:slurm%.h>") == 2 * enabled
-    assert text.count("%include <common/wait-%ORVIX_SCHEDULER:slurm%.h>") == 2 * enabled
-    if kind == "trimmed_tail":
-        assert "wait-%ORVIX_SCHEDULER:slurm%.h>\n%include <common/tail.h>" in text
+    assert record["condition"] == ("ORVIX_SCHEDULER=slurm" if enabled else None)
+    assert (record["reason"] is None) == enabled
+    assert record["calls"] == (0 if kind in ("no_call", "explicit_off") else 2)
+    if kind.startswith("custom_"):
+        assert record["header_layers"][kind[7:]] == "base"
+        assert record["reason"] == "application-resources"
+    if kind == "unused_header":
+        assert record["reason"] == "no-resource-declaration"
+    if enabled:
+        assert record["mode"] == "inline"
+        assert record["job_type"] == ("parallel" if kind == "parallel" else "serial")
     assert text.count("exit 7\n") == (0 if kind == "no_call" else 2)
+
+
+def test_head_override_depends_on_source_even_when_content_is_identical(tmp_path, resources):
+    output = tmp_path / "workflow"
+    name = "ecflow/include/common/head.h"
+    copy = put(resources, name, files("takflow").joinpath("resources", name).read_text())
+    put(resources, "jobs/on/task.sh.j2", """{{ render_orvix_resource_block() }}
+%include <common/head.h>
+{{ invoke_script("scripts/on/task.sh") }}
+%include <common/tail.h>
+""")
+    app = application(resources, use_public_resources=True)
+    with app.prepare(data(output, workload={"workload_type": "slurm", "project": "test"})) as ctx:
+        with pytest.warns(UserWarning, match="Application owns ecFlow callbacks"):
+            assert build(ctx).job_lifecycles["jobs/on/task.ecf"]["reason"] == "application-resources"
+        copy.unlink()
+        run_stage(ctx, "resource")
+        with (output / name).open("a") as stream:
+            stream.write("# local comment\n")
+        assert run_stage(ctx, "job").job_lifecycles["jobs/on/task.ecf"]["reason"] is None
+
+
+@pytest.mark.parametrize("before", [
+    "{{ render_orvix_resource_block() }}\n{{ render_orvix_resource_block() }}\n%include <common/head.h>",
+    "%include <common/head.h>\n{{ render_orvix_resource_block() }}",
+    "{{ render_orvix_resource_block() }}\n%include <common/head.h>\n%include <common/tail.h>",
+    "{{ render_orvix_resource_block() }}\n%include <common/head.h>\n%include <common/head.h>",
+])
+def test_inconsistent_public_job_is_a_build_error(tmp_path, resources, before):
+    put(resources, "jobs/on/task.sh.j2", before + '\n{{ invoke_script("scripts/on/task.sh") }}\n%include <common/tail.h>\n')
+    raw = data(tmp_path / "out", workload={"workload_type": "slurm", "project": "test"})
+    with application(resources, use_public_resources=True).prepare(raw) as ctx, pytest.raises(BuildError) as error:
+        build(ctx)
+    assert error.value.original.diagnostic.code == "GEN_LIFECYCLE_CONFLICT"
+    assert error.value.original.diagnostic.object == "jobs/on/task.sh.j2"
 
 
 def test_kill_cannot_overwrite_an_application_resource(tmp_path, resources):

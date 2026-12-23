@@ -214,14 +214,17 @@ def _workflow_resource_defaults(context, resources):
 @pass_context
 def _render_workflow_orvix_resource_block(context, **resources) -> str:
     values = _workflow_resource_defaults(context, resources)
-    if lifecycle := context.get("_slurm_lifecycle"):
-        lifecycle.resources.append((values["scheduler"], values.get("job_type", "serial")))
-    return render_orvix_resource_block(**values)
+    block = render_orvix_resource_block(**values)
+    lifecycle = context.get("_job_lifecycle")
+    return lifecycle.resource(block, "orvix", values) if lifecycle else block
 
 
 @pass_context
 def _render_workflow_slurm_resource_block(context, **resources) -> str:
-    return render_slurm_resource_block(**_workflow_resource_defaults(context, resources))
+    values = _workflow_resource_defaults(context, resources)
+    block = render_slurm_resource_block(**values)
+    lifecycle = context.get("_job_lifecycle")
+    return lifecycle.resource(block, "slsubmit6", values) if lifecycle else block
 
 
 RESOURCE_TEMPLATE_HELPERS = {

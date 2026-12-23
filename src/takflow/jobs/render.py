@@ -24,7 +24,7 @@ from takflow.checks import (
 )
 from takflow.checks.diagnostics import template_failure
 from takflow.jobs.headers import RESOURCE_TEMPLATE_HELPERS, RequeueConflict
-from takflow.jobs.lifecycle import SlurmLifecycle, public_slurm_lifecycle
+from takflow.jobs.lifecycle import JobLifecycle, LifecycleConflict, header_layers
 from takflow.jobs.provenance import (
     job_source,
     prepared_source,
@@ -102,6 +102,8 @@ def render_jobs_from_directory(
     prepare_outputs: Callable[[list[tuple[Path, Path]]], None] | None = None,
     source_layers: tuple[tuple[str, Path], ...] | None = None,
     script_source: Callable[[Path, bytes], str] | None = None,
+    owners: dict[str, str] | None = None,
+    lifecycles: dict[str, dict] | None = None,
 ) -> None:
     """Render every ``jobs/**/*.j2`` template under one or more repo roots.
 
@@ -265,7 +267,8 @@ def render_jobs_from_directory(
     if prepare_outputs is not None:
         prepare_outputs(files)
 
-    use_lifecycle = public_slurm_lifecycle(config, Path(output_repo_base))
+    if owners is None:
+        owners = header_layers(Path(output_repo_base), {}, source_layers, ((".", "."),))
     for env, relative_path, output_file_relative_path in planned:
         _render_single_job_file(
             relative_path=relative_path,
@@ -276,7 +279,7 @@ def render_jobs_from_directory(
             report=report,
             template_context=template_context,
             file_mode=file_mode,
-            use_lifecycle=use_lifecycle,
+            owners=owners, lifecycles=lifecycles,
             source_layers=source_layers,
         )
 
@@ -315,7 +318,8 @@ def _render_single_job_file(
     relative_path: Path, output_repo_base: str, output_relative_path: Path,
     config: "BaseWorkflowConfig", env: Environment, report: GenerationCheckReport,
     *, template_context: Mapping | None = None, file_mode: int | None = None,
-    use_lifecycle: bool = False,
+    owners: dict[str, str] | None = None,
+    lifecycles: dict[str, dict] | None = None,
     source_layers: tuple[tuple[str, Path], ...] = (),
 ) -> None:
     base_name = output_relative_path.stem
@@ -345,15 +349,14 @@ def _render_single_job_file(
     ecflow = config.workflow_mode == "ecflow"
     if ecflow:
         data["mark_build_include"] = mark_build_include
-    lifecycle = SlurmLifecycle() if use_lifecycle else None
-    if lifecycle:
-        data["_slurm_lifecycle"] = lifecycle
+    lifecycle = JobLifecycle(config, owners if ecflow else {})
+    data["_job_lifecycle"] = lifecycle
 
     try:
         template = env.get_template(relative_path.as_posix())
-        rendered_content = template.render(data)
-        if lifecycle:
-            rendered_content = lifecycle.render(rendered_content)
+        rendered_content, record = lifecycle.render(template.render(data))
+        if lifecycles is not None:
+            lifecycles[output_relative_path.as_posix()] = record
         source = resource_source(Path(template.filename), source_layers) if template.filename else None
         subject = source or f"template:{relative_path.as_posix()}"
         rendered_content = job_source(
@@ -364,6 +367,8 @@ def _render_single_job_file(
         raise
     except (TemplateError, TypeError, ValueError, OSError) as error:
         subject, reason = template_failure(relative_path, env, error)
+        if isinstance(error, LifecycleConflict):
+            report.fail("GEN_LIFECYCLE_CONFLICT", "job.render", relative_path, str(error))
         if isinstance(error, RequeueConflict):
             report.fail("GEN_SLURM_REQUEUE", "job.render", relative_path, f"{subject} requests requeue. {error}")
         if file_mode is not None:

@@ -30,6 +30,7 @@ from takflow.flow.backends.ecflow.serializer.attributes import _native_variable_
 from takflow.flow.hook import _safe_hook_errors
 from takflow.flow.generate import GenerationContext, generate_workflow
 from takflow.jobs.headers import RESOURCE_TEMPLATE_HELPERS
+from takflow.jobs.lifecycle import header_layers
 from takflow.jobs.render import render_jobs_from_directory
 from takflow.jobs.provenance import job_source, prepared_source, resource_source
 from takflow.jobs.submission import RECONCILED_KILL_CMD
@@ -362,7 +363,9 @@ class _Pipeline:
                                        check_report=self.report, environment=self.environment,
                                        template_context=self.context.template_context(), file_mode=0o755, verbose=False,
                                        script_input_check=self.check_script_input, prepare_outputs=prepare_outputs,
-                                       source_layers=self.source_layers, script_source=script_source)
+                                       source_layers=self.source_layers, script_source=script_source,
+                                       owners=header_layers(self.root, sources, self.source_layers, entries),
+                                       lifecycles=self.result.job_lifecycles)
         finally:
             for _, path in planned:
                 try:
