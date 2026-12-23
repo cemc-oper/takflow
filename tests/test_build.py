@@ -126,7 +126,7 @@ def test_unused_kill_command_does_not_add_runtime_files(tmp_path, resources):
 
 @pytest.mark.parametrize("kind", [
     "serial", "parallel", "local", "donau", "slsubmit6", "custom_head", "custom_tail",
-    "other_include", "commented_head", "explicit_off", "no_header", "no_call",
+    "other_include", "commented_head", "no_header", "no_call",
     "trimmed_tail", "spaced", "unused_header", "modified_header", "literal",
 ])
 def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
@@ -150,8 +150,6 @@ def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
     if kind == "modified_header":
         header = '{{ render_orvix_resource_block() | replace("scheduler=slurm", "scheduler=slurm ") }}'
     call = '{{ invoke_script("scripts/on/task.sh") }}'
-    if kind == "explicit_off":
-        call = call.replace('")', '", process_group=false)')
     if kind == "no_call":
         call = ":"
     head = "%include <common/head.h>" if kind != "other_include" else "%include <custom/head.h>"
@@ -179,7 +177,7 @@ def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
     assert "\0" not in text
     assert record["condition"] == ("ORVIX_SCHEDULER=slurm" if enabled else None)
     assert (record["reason"] is None) == enabled
-    assert record["calls"] == (0 if kind in ("no_call", "explicit_off") else 2)
+    assert record["calls"] == (0 if kind == "no_call" else 2)
     if kind.startswith("custom_"):
         assert record["header_layers"][kind[7:]] == "base"
         assert record["reason"] == "application-resources"
@@ -189,6 +187,30 @@ def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
         assert record["mode"] == "inline"
         assert record["job_type"] == ("parallel" if kind == "parallel" else "serial")
     assert text.count("exit 7\n") == (0 if kind == "no_call" else 2)
+
+
+@pytest.mark.parametrize("variant", ["override", "stale", "removed"])
+def test_packaged_head_needs_its_own_runtime(tmp_path, resources, variant):
+    output = tmp_path / "out"
+    runtime = "ecflow/include/takflow/group.h"
+    app = application(resources, use_public_resources=True)
+    with app.prepare(data(output)) as ctx:
+        build(ctx)
+        if variant == "override":
+            put(resources, runtime, "# site version\n")
+        elif variant == "removed":
+            (output / runtime).unlink()
+    if variant == "stale":
+        app = application(resources, use_public_resources=True, resource_entries=(
+            ResourceEntry("scripts", "scripts"), ResourceEntry("ecflow/include/common", "ecflow/include/common"),
+        ))
+    with app.prepare(data(output)) as ctx, pytest.raises(BuildError) as error:
+        if variant == "removed":
+            run_stage(ctx, "job")
+        else:
+            build(ctx)
+    assert error.value.original.diagnostic.code == "GEN_LIFECYCLE_CONFLICT"
+    assert "Publish the complete ecflow/include" in str(error.value.original)
 
 
 def test_head_override_depends_on_source_even_when_content_is_identical(tmp_path, resources):

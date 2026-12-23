@@ -30,7 +30,7 @@ from takflow.flow.backends.ecflow.serializer.attributes import _native_variable_
 from takflow.flow.hook import _safe_hook_errors
 from takflow.flow.generate import GenerationContext, generate_workflow
 from takflow.jobs.headers import RESOURCE_TEMPLATE_HELPERS
-from takflow.jobs.lifecycle import header_layers
+from takflow.jobs.lifecycle import LifecycleConflict, header_layers
 from takflow.jobs.render import render_jobs_from_directory
 from takflow.jobs.provenance import job_source, prepared_source, resource_source
 from takflow.jobs.submission import RECONCILED_KILL_CMD
@@ -336,6 +336,13 @@ class _Pipeline:
         sources = {item.path: item.sources[-1] for item in self.result.artifacts if item.sources}
         entries = tuple((item.source, item.destination) for item in self._resource_entries())
 
+        owners = {}
+        if self.context.config.workflow_mode == "ecflow":
+            try:
+                owners = header_layers(self.root, sources, self.source_layers, entries, full=self.result.scope == "full")
+            except LifecycleConflict as error:
+                self.fail("GEN_LIFECYCLE_CONFLICT", "ecflow/include", str(error))
+
         def script_source(path, content):
             origin = sources.get(str(path), {})
             filename = origin.get("path") or origin.get("template")
@@ -364,7 +371,7 @@ class _Pipeline:
                                        template_context=self.context.template_context(), file_mode=0o755, verbose=False,
                                        script_input_check=self.check_script_input, prepare_outputs=prepare_outputs,
                                        source_layers=self.source_layers, script_source=script_source,
-                                       owners=header_layers(self.root, sources, self.source_layers, entries),
+                                       owners=owners,
                                        lifecycles=self.result.job_lifecycles)
         finally:
             for _, path in planned:

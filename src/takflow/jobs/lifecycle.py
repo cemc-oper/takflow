@@ -19,23 +19,33 @@ class Resources:
     job_type: str
 
 
-def header_layers(output: Path, sources, layers, entries) -> dict[str, str]:
+def header_layers(output: Path, sources, layers, entries, *, full=False) -> dict[str, str]:
     """Use actual copy origins, or resolve the same mappings for a separate job stage."""
-    owners = {}
     package = Path(str(files("takflow").joinpath("resources")))
-    for name in ("head", "tail"):
-        path = Path(f"ecflow/include/common/{name}.h")
-        if str(output / path) in sources:
-            owner = sources[str(output / path)].get("layer", "generated")
-        else:
-            owner = "unavailable"
-            for layer, root in layers:
-                for src, dest in entries:
+
+    def owner(path):
+        source = sources.get(str(output / path))
+        if source:
+            return source.get("layer", "generated")
+        if not full:
+            for layer, root in reversed(layers):
+                for src, dest in reversed(entries):
                     if path.is_relative_to(dest) and (root / src / path.relative_to(dest)).is_file():
-                        owner = layer
-        if owner == "takflow" and dict(layers).get(owner) != package:
-            raise LifecycleConflict("The takflow layer name is reserved for the packaged resources.")
-        owners[name] = owner
+                        return layer
+        return "unavailable"
+
+    include = Path("ecflow/include")
+    owners = {name: owner(include / "common" / f"{name}.h") for name in ("head", "tail")}
+    if "takflow" in owners.values() and dict(layers).get("takflow") != package:
+        raise LifecycleConflict("The takflow layer name is reserved for the packaged resources.")
+    if owners["head"] == "takflow":
+        # The head itself has a private dependency, even for foreground jobs.
+        # Never satisfy a full build with files left over from a previous run.
+        for file in (package / include / "takflow").glob("*.h"):
+            path = file.relative_to(package)
+            if owner(path) != "takflow" or not (output / path).is_file():
+                raise LifecycleConflict(f"Missing or overridden runtime {path}. "
+                                        "Publish the complete ecflow/include directory from TakFlow.")
     return owners
 
 
@@ -80,7 +90,7 @@ class JobLifecycle:
             return token
         return token + "\n"
 
-    def _foreground_reason(self, text, calls, headers, resource):
+    def _foreground_reason(self, includes, calls, headers, resource):
         if not calls:
             return "no-invocation"
         if self.config.workflow_mode != "ecflow":
@@ -93,7 +103,6 @@ class JobLifecycle:
             return "other-carrier"
         if resource.scheduler != "slurm" or workload.scheduler != "slurm":
             return "other-scheduler"
-        includes = list(_public_includes(text))
         heads = [at for name, at in includes if name == "<common/head.h>"]
         tails = [at for name, at in includes if name == "<common/tail.h>"]
         if not heads or not tails:
@@ -114,7 +123,8 @@ class JobLifecycle:
         if len(headers) > 1 and calls:
             raise LifecycleConflict("Declare only one resource header for a job with business calls.")
         resource = self.resources[int(headers[0][2])] if headers else None
-        reason = self._foreground_reason(text, calls, headers, resource)
+        includes = list(_public_includes(text)) if self.config.workflow_mode == "ecflow" else []
+        reason = self._foreground_reason(includes, calls, headers, resource)
         if reason == "application-resources":
             warnings.warn(f"Application owns ecFlow callbacks for {self.owners}. "
                           "TakFlow Slurm cleanup is disabled for these resources.", stacklevel=2)
@@ -129,7 +139,7 @@ class JobLifecycle:
             "reason": reason,
         }
         if not reason:
-            head = next(at for name, at in _public_includes(text) if name == "<common/head.h>")
+            head = next(at for name, at in includes if name == "<common/head.h>")
             end = text.index("\n", head) + 1
             runtime = ['if [[ "%ORVIX_SCHEDULER:slurm%" == slurm ]]; then', "%include <takflow/group.h>"]
             if resource.job_type == "parallel":
@@ -144,10 +154,14 @@ class JobLifecycle:
                 return command
             if reason:
                 return f"(\n:\n{command}\n)"
+            # Bash must parse either ")" or ") &" before execution. Let ecFlow
+            # select just the closing lines from the inherited scheduler. The
+            # single business body stays in a subshell, never a function.
             return (
-                "%include <common/invoke-%ORVIX_SCHEDULER:slurm%.h>\n"
+                'if [[ "%ORVIX_SCHEDULER:slurm%" == slurm ]]; then ecf_prepare_group; fi\n'
+                "(\n:\nif (( ecf_launching )); then set +m; fi\n"
                 f"{command}\n"
-                "%include <common/wait-%ORVIX_SCHEDULER:slurm%.h>"
+                "%include <takflow/end-%ORVIX_SCHEDULER:slurm%.h>"
             )
 
         return _TOKEN.sub(expand, text), record

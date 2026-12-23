@@ -80,7 +80,7 @@ def _script_template_helpers(
         return embed_script(context, script_path, "include")
 
     @pass_context
-    def invoke_script(context: Context, script_path: str, *args: str, process_group: bool | None = None) -> str:
+    def invoke_script(context: Context, script_path: str, *args: str) -> str:
         """Invoke a business script; arguments are literal strings, not shell code.
 
         Callbacks belong to the parent job. Keep exits, shell options,
@@ -88,7 +88,6 @@ def _script_template_helpers(
         put this command in an if/AND/OR list: that can disable errexit inside.
         Configuration fragments should use include_raw instead. Managed Slurm
         invocations use interruptible waiting and bounded shutdown by default.
-        An explicit process_group still selects the legacy per-call behaviour.
         """
         arguments = " ".join(shlex.quote(arg) for arg in args)
         workflow = config.workflow_mode
@@ -120,22 +119,6 @@ def _script_template_helpers(
                 invocation = '"${OUTPUT_REPO_BASE}"/' + shlex.quote(script_path)
             if args:
                 invocation += f" {arguments}"
-        if process_group is None and (lifecycle := context.get("_job_lifecycle")):
-            return lifecycle.invocation(invocation)
-        if inline or workflow == "ecflow":
-            if process_group and workflow == "ecflow":
-                # Monitor mode assigns $! its own PGID. Only enable it for the fork.
-                return (
-                    "%include <takflow/group.h>\n"
-                    "ecf_prepare_group\n"
-                    f"(\n:\nset +m\n{invocation}\n) &\n"
-                    'ecf_register_group "$!"\n'
-                    # The OR list belongs on wait, never on the business invocation.
-                    'wait "$ecf_child" || exit "$?"\n'
-                    "ecf_release_group\n"
-                )
-            # A comment-only marker task still needs a command inside (...).
-            return f"(\n:\n{invocation}\n)\n"
-        return invocation
+        return context["_job_lifecycle"].invocation(invocation)
 
     return {"include_raw": include_raw, "invoke_script": invoke_script}

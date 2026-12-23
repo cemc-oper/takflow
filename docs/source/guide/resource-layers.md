@@ -65,7 +65,9 @@ ecFlow 生成作业还用 `# BUILD OUTPUT <输出根相对路径>` 标明本步�
 多模式应用可声明 `use_public_resources=lambda config: config.workflow_mode == "ecflow"`。
 公共文件包括 `ecflow/include/common/{head,tail}.h`、`takler/include/{head,tail}.sh`
 和 `utils/{logger,orvix_functions,run_functions}.sh`。沿用普通
-`resource_entries` 和组件筛选选择要复制的文件。允许只映射其中一个文件。
+`resource_entries` 和组件筛选选择要复制的文件。使用公共 ecFlow head 时，将 `ecflow/include`
+作为一个目录映射、构建和发布。其下的 `takflow/` 只供框架内部使用，应用不直接引用或覆盖。
+更新后先在新目录完整构建一次。分步重建时先刷新资源，再重建作业，避免沿用旧版本的同名片段。
 同一相对路径的优先级从低到高依次为 takflow、有效应用基础根、应用后续层、扩展层。
 `config.workflow_repo_base_dir` 始终指向有效应用基础根。job 通过工作流输出的 include
 目录引用头尾，例如在 `ECF_INCLUDE` 中加入输出的 `ecflow/include` 后使用

@@ -260,20 +260,13 @@ def test_shell_business_job(tmp_path, mode):
     check_business_job(tmp_path, runner, mode)
 
 
-def test_process_group_remains_explicit_outside_public_slurm_jobs(tmp_path):
-    for workflow in ("ecflow", "shell"):
-        for mode in ("inline", "external"):
-            template = "{{ invoke_script('scripts/business.sh', process_group=true) }}"
-            rendered, _ = render(tmp_path / workflow / mode, "exit 7", mode,
-                                 workflow=workflow, template=template)
-            default, _ = render(tmp_path / "default" / workflow / mode, "exit 7", mode,
-                                workflow=workflow)
-            assert "process_group.h" not in default
-            if workflow == "ecflow":
-                assert "%include <takflow/group.h>" in rendered
-                assert 'wait "$ecf_child" || exit "$?"' in rendered
-            else:
-                assert rendered == default
+@pytest.mark.parametrize("value", ["true", "false"])
+def test_retired_group_override_cannot_bypass_the_job_policy(tmp_path, value):
+    from takflow.checks import GenerationCheckError
+
+    template = "{{ invoke_script('scripts/business.sh', process_group=" + value + ") }}"
+    with pytest.raises(GenerationCheckError, match="task.sh.j2"):
+        render(tmp_path, "exit 7", "inline", template=template)
 
 
 @pytest.mark.parametrize("mode", ["inline", "external"])
@@ -284,7 +277,6 @@ def test_serial_process_group_shutdown(tmp_path, mode, behavior, rc):
     """The old worker must not observe the next attempt after the abort callback."""
     import signal
     import time
-    from importlib.resources import files
 
     worker = tmp_path / "worker.py"
     worker.write_text("""import os, signal, time
@@ -323,17 +315,32 @@ case "$BEHAVIOR" in
   *) python3 "$WORKER" ;;
 esac
 '''
-    rendered, output = render(
-        tmp_path, body, mode, template="{{ invoke_script('scripts/business.sh', process_group=true) }}"
-    )
-    headers = files("takflow").joinpath("resources/ecflow/include")
+    from takflow.build import build
+    from test_build import application, data, put
+    import re
+
+    source = tmp_path / "resources"
+    output = tmp_path / "out"
+    put(source, "config/config.sh.j2", "# config\n")
+    put(source, "scripts/on/work.sh", "#!/bin/bash\n" + body)
+    put(source, "jobs/on/task.sh.j2", """{{ render_orvix_resource_block() }}
+%include <common/head.h>
+{{ invoke_script("scripts/on/work.sh") }}
+%include <common/tail.h>
+""")
+    raw = data(output, invoke=mode, machine_name=None, workload={"workload_type": "slurm", "project": "test"})
+    with application(source, use_public_resources=True).prepare(raw) as context:
+        build(context)
+    template = (output / "jobs/on/task.ecf").read_text()
+    template = template[template.index("%include <common/head.h>"):].replace("%ORVIX_SCHEDULER:slurm%", "slurm")
+
+    def expand(match):
+        content = (output / "ecflow/include" / match[1]).read_text()
+        return re.sub(r"^%include <([^>]+)>$", expand, content, flags=re.M)
+
+    script = re.sub(r"^%include <([^>]+)>$", expand, template, flags=re.M)
     job = tmp_path / "job"
-    source = "\n".join([headers.joinpath("common/head.h").read_text().replace(
-                            "%include <takflow/attempt.h>", headers.joinpath("takflow/attempt.h").read_text()),
-                        rendered.replace("%include <takflow/group.h>",
-                                         headers.joinpath("takflow/group.h").read_text()),
-                        headers.joinpath("common/tail.h").read_text()])
-    job.write_text("\n".join(line for line in source.splitlines() if line not in ("%nopp", "%end")))
+    job.write_text("\n".join(line for line in script.splitlines() if line not in ("%nopp", "%end")))
     client = tmp_path / "ecflow_client"
     client.write_text("""#!/bin/sh
 echo "${1%%=*}" >> events

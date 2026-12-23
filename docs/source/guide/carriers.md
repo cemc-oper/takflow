@@ -57,7 +57,7 @@ ecFlow 通过 Bash 读取 Orvix TSV。确认原提交在排队期间被取消且
 排队取消与运行中的信号处理可以分别核对。先查看任务实际继承的 `ECF_JOB_CMD`、
 `ORVIX_SCHEDULER` 和 `ECF_KILL_CMD`。标准的 Slurm 定义应直接调用 `orvix submit`，
 取消命令则通过 Bash 读取当前尝试的 `.info.yaml`。再查看任务生成的 `.ecf` 和展开后的作业。
-使用公共头尾及脚本调用时，展开的 Slurm 作业有 `ecf_register_group "$!"` 和
-`wait "$ecf_child"`。并行作业还会加载 `common/slurm_mpi.h`。自定义头尾或未调用
+对照 `generation_manifest.json` 中该模板的 `job_lifecycles` 项，检查头尾来源、调用次数和调度器条件。
+每次 Slurm 业务调用都应等待自己的子进程。并行作业需额外确认 MPI 退出。自定义头尾或未调用
 `invoke_script()` 的作业可以继承排队取消命令，仍需自行处理运行中的信号。
 详见[作业调用与信号处理](jobs.md)和[残留任务核验](reconcile.md)。

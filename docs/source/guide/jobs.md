@@ -53,6 +53,10 @@ ecFlow、Takler 和直接 Shell 模式的作业包装与 Shell 入口统一使�
 init、complete 和 abort：业务返回 0 后继续执行下一步，业务返回 7 时父作业上报 abort 并以 7 退出。
 业务脚本自行处理可恢复的错误，也需要自行等待和检查后台任务。
 
+无需开展本次业务时，在业务脚本中执行 `exit 0`。external 结束外部脚本，inline 结束
+`( … )` 子 Shell。两者都把控制权交还给父作业。后续业务调用依然会执行，需要一起跳过的
+步骤应放在同一个业务脚本或条件中。模板只写一次公共 tail，不在父作业中用 `exit 0` 提前退出。
+
 让 `invoke_script()` 独占一行。把它放在 `if` 条件或 `&&`、`||` 的条件位置
 可能抑制脚本所依赖的 `set -e`。
 
@@ -68,22 +72,28 @@ init、complete 和 abort：业务返回 0 后继续执行下一步，业务返�
 %include <common/tail.h>
 ```
 
-将完整的公共 `ecflow/include` 目录加入 `ECF_INCLUDE`。ecFlow 根据任务实际继承的
-`ORVIX_SCHEDULER` 展开 `common/invoke-*.h` 和 `common/wait-*.h`。
-Local 和 Donau 仍在前台调用业务。单独维护头尾、动态选择头尾、仅使用原生 include
-或未调用脚本的模板由应用负责生命周期。显式 `process_group=false` 可关闭该次调用的管理，
-旧模板的 `process_group=true` 保留原有的逐次启用行为。
-该选项需要 Bash、Linux procfs、支持小数秒的 `sleep` 和 GNU `timeout`。
+将整个 `ecflow/include` 目录加入 `ECF_INCLUDE`。ecFlow 按任务继承的
+`ORVIX_SCHEDULER` 选择执行方式。Slurm 后台启动业务，登记子进程后用
+`wait "$ecf_child" || exit "$?"` 取得这次调用的退出码。Local 和 Donau 在前台执行。
+同一份作业的所有调用共用一套定义。移除旧模板中 `invoke_script()` 的 `process_group` 参数。
+
+构建清单 `generation_manifest.json` 的 `job_lifecycles` 以生成的作业路径为键。
+`mode`、`calls`、`carrier`、`scheduler` 和 `job_type` 描述实际渲染的调用和资源。
+`header_layers` 记录头尾来源。`condition` 给出启用进程组管理的条件，未启用时查阅 `reason`。
+覆盖公共头尾会产生告警和 `application-resources` 记录。动态选择头尾、使用其他 include 或
+未调用脚本的模板由应用负责生命周期。公共头尾重复或顺序错误时，构建报告 `GEN_LIFECYCLE_CONFLICT`。
+
+进程组管理需要 Bash、Linux procfs、支持小数秒的 `sleep` 和 GNU `timeout`。
 父 Shell 仍等待业务结果。收到终止信号后，它向本次创建的本地进程组转发 TERM。
 约 4 秒后仍有进程存活时发送 KILL，再观察约 2 秒。确认业务组退出并回收子进程后，
 父 Shell 才上报 abort。清理和回调共用约 16 秒的预算，部署时需核对调度器的宽限期。
 组身份无法确认、清理超时或回调失败时，应核对调度器终态和 ecFlow 的当前尝试。
 
-该选项不管理脱离进程组的后台服务。Shell 和 Takler 工作流保留原有的调用方式。
+脱离进程组的后台服务需要自行管理。Shell 和 Takler 工作流保留原有的调用方式。
 
 #### MPI 作业的退出条件
 
-资源头指定 `job_type="parallel"` 时，公共流程另外加载 `common/slurm_mpi.h`。
+资源头指定 `job_type="parallel"` 时，框架会额外核验 Slurm 作业内的 MPI 进程是否已经退出。
 适用范围是单个 Slurm 作业运行一次由 Slurm 管理的 MPI 程序。收到 TERM 后，父 Shell 核对
 作业号、重启次数和提交脚本路径。作业仍在 RUNNING 时，按整个作业号补发一次
 `scancel --signal=TERM "$SLURM_JOB_ID"`。命令不指定 step，也不对整个作业补发 KILL。
