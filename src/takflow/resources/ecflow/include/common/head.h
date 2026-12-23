@@ -41,7 +41,8 @@ ecf_error() {
         ecf_cleanup || exit "$rc"
         set -- timeout -k 1 "$ecf_abort_seconds"
     else
-        wait
+        # A second trapped signal can interrupt wait before the child exits.
+        until wait; do :; done
         set --
     fi
     if [[ $ecf_phase == running ]]; then
@@ -56,7 +57,17 @@ trap ecf_error EXIT
 for ecf_trap in 1 2 3 4 5 6 7 8 10 12 13 15; do
     trap "ecf_interrupt $ecf_trap" "$ecf_trap"
 done
-%include <takflow/attempt.h>
+# Only a Slurm job owns the allocation ID and restart count. Legacy
+# slsubmit6 jobs have no Orvix variable and keep their Slurm defaults.
+ecf_backend="%ORVIX_SCHEDULER:slurm%"
+export ECF_RID=$$
+if [[ $ecf_backend == slurm ]]; then
+    if [[ ${SLURM_JOB_ID:-0} != 0 ]]; then ECF_RID=$SLURM_JOB_ID; fi
+    if [[ ${SLURM_RESTART_COUNT:-0} != 0 ]]; then
+        echo "refusing Slurm restart for $ECF_NAME try=$ECF_TRYNO rid=$ECF_RID" >&2
+        exit 1
+    fi
+fi
 ecflow_client --init="$ECF_RID"
 ecf_phase=running
 set -x

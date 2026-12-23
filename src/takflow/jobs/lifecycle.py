@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 import warnings
 
+from takflow.jobs.scripts import _ecflow_invocation
+
 
 class LifecycleConflict(ValueError):
     """A public job cannot safely combine the selected execution policies."""
@@ -39,7 +41,6 @@ def header_layers(output: Path, sources, layers, entries, *, full=False) -> dict
     if "takflow" in owners.values() and dict(layers).get("takflow") != package:
         raise LifecycleConflict("The takflow layer name is reserved for the packaged resources.")
     if owners["head"] == "takflow":
-        # The head itself has a private dependency, even for foreground jobs.
         # Never satisfy a full build with files left over from a previous run.
         for file in (package / include / "takflow").glob("*.h"):
             path = file.relative_to(package)
@@ -97,12 +98,8 @@ class JobLifecycle:
             return "non-ecflow"
         if resource is None:
             return "no-resource-declaration"
-        workload = self.config.workload
-        if (workload.workload_type != "slurm" or workload.submit_carrier != "orvix"
-                or resource.carrier != "orvix"):
+        if self.config.workload.submit_carrier != "orvix" or resource.carrier != "orvix":
             return "other-carrier"
-        if resource.scheduler != "slurm" or workload.scheduler != "slurm":
-            return "other-scheduler"
         heads = [at for name, at in includes if name == "<common/head.h>"]
         tails = [at for name, at in includes if name == "<common/tail.h>"]
         if not heads or not tails:
@@ -141,7 +138,7 @@ class JobLifecycle:
         if not reason:
             head = next(at for name, at in includes if name == "<common/head.h>")
             end = text.index("\n", head) + 1
-            runtime = ['if [[ "%ORVIX_SCHEDULER:slurm%" == slurm ]]; then', "%include <takflow/group.h>"]
+            runtime = ['if [[ $ecf_backend == slurm ]]; then', "%include <takflow/group.h>"]
             if resource.job_type == "parallel":
                 runtime.append("%include <takflow/mpi.h>")
             text = text[:end] + "\n".join(runtime) + "\nfi\n" + text[end:]
@@ -154,14 +151,6 @@ class JobLifecycle:
                 return command
             if reason:
                 return f"(\n:\n{command}\n)"
-            # Bash must parse either ")" or ") &" before execution. Let ecFlow
-            # select just the closing lines from the inherited scheduler. The
-            # single business body stays in a subshell, never a function.
-            return (
-                'if [[ "%ORVIX_SCHEDULER:slurm%" == slurm ]]; then ecf_prepare_group; fi\n'
-                "(\n:\nif (( ecf_launching )); then set +m; fi\n"
-                f"{command}\n"
-                "%include <takflow/end-%ORVIX_SCHEDULER:slurm%.h>"
-            )
+            return _ecflow_invocation(command)
 
         return _TOKEN.sub(expand, text), record

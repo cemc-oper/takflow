@@ -810,7 +810,7 @@ before=$-
     ):
         # Inject TERM deterministically during the small window before $! is recorded.
         if position == "startup":
-            register = 'ecf_register_group "$!"'
+            register = "ecf_child=$!"
             assert job.read_text().count(register) == 2
             first, last = job.read_text().rsplit(register, 1)
             job.write_text(first + 'kill -TERM "$$"\n' + register + last)
@@ -849,11 +849,13 @@ def _mixed_orvix_jobs(tmp_path, mode, kind, scheduler):
 set -eu
 read -r line
 [[ $line == input ]]
-echo "$BASHPID" > worker
 case "$MODE" in
     fail) exit 7 ;;
     errexit) false ;;
-    stop) exec sleep 20 ;;
+    stop)
+        trap 'echo draining; sleep 0.2; echo stopped; exit 143' TERM
+        echo "$BASHPID" > worker
+        for ((i=0; i<300; i++)); do sleep 0.05; done ;;
 esac
 echo finished
 """)
@@ -907,3 +909,56 @@ def test_native_shared_orvix_job(tmp_path, mode, kind, scheduler):
         submit = task.find_parent_variable_sub_value("ECF_JOB_CMD")
         assert_command_argv(submit, "orvix", "submit", "--scheduler", selected, job)
         subprocess.run(["bash", "-n", job], check=True)
+        assert job.read_text().splitlines().count('wait "$ecf_child" || exit "$?"') == 2
+        _run_shared_job(job, selected)
+
+
+def _run_shared_job(job, scheduler):
+    from test_build import put
+
+    def until(ready):
+        deadline = time.monotonic() + 5
+        while not ready():
+            assert proc.poll() is None and time.monotonic() < deadline, log.read_text()
+            time.sleep(.01)
+
+    # A process hosting the server can itself be inside a restarted Slurm job.
+    # Native Slurm MPI allocation and scheduler commands have separate tests.
+    put(job.parent, "bin/ecflow_client", '#!/bin/bash\necho "$1"\n', 0o755)
+    env = {"PATH": f"{job.parent}/bin:{os.environ['PATH']}"}
+    if scheduler != "slurm":
+        env.update(SLURM_JOB_ID="178", SLURM_RESTART_COUNT="1")
+        for tool in ("squeue", "scontrol", "scancel", "sacct"):
+            put(job.parent, "bin/" + tool, "#!/bin/sh\ntouch queried\nexit 1\n", 0o755)
+
+    for mode, status in (("success", 0), ("fail", 7), ("errexit", 1), ("stop", 143)):
+        log = job.parent / f"{mode}.log"
+        worker = job.parent / "worker"
+        with log.open("w") as stream, subprocess.Popen(
+            ["bash", job], cwd=job.parent, env=dict(env, MODE=mode, MONITOR="on" if mode != "fail" else "off"),
+            stdin=subprocess.PIPE, stdout=stream, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+        ) as proc:
+            try:
+                proc.stdin.write("input\n")
+                proc.stdin.close()
+                if mode == "stop":
+                    until(lambda: worker.exists() and worker.read_text().strip())
+                    group = os.getpgid(int(worker.read_text()))
+                    assert (group != proc.pid) == (scheduler == "slurm")
+                    if scheduler == "slurm":
+                        proc.terminate()  # only the batch shell
+                    else:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                        until(lambda: "draining" in log.read_text().splitlines())
+                        proc.terminate()  # another signal while waiting must not release a retry
+                assert proc.wait(timeout=8) == status, log.read_text()
+            finally:
+                if proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGKILL)
+        lines = log.read_text().splitlines()
+        calls = [line for line in lines if line.startswith("--")]
+        assert calls == [f"--init={proc.pid}", "--abort=trap" if status else "--complete"], lines
+        assert ("finished" in lines) == ("after-work" in lines) == (status == 0)
+        assert not (job.parent / "queried").exists()
+        if mode == "stop":
+            assert lines.index("stopped") < lines.index("--abort=trap")

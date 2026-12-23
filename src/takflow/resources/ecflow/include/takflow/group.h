@@ -5,7 +5,6 @@ ecf_child=
 ecf_prepare_group() {
     ecf_birth=
     ecf_launching=1
-    ecf_monitor=$-
     set -m
 }
 
@@ -20,9 +19,7 @@ ecf_group_identity() {
 }
 
 ecf_register_group() {
-    ecf_child=$1
     ecf_managed=1
-    if [[ $ecf_monitor != *m* ]]; then set +m; fi
     # A short-lived child may already have exited. Never signal an unverified group.
     if ! ecf_group_identity && kill -0 "$ecf_child" 2>/dev/null; then
         echo "cannot verify business process group $ecf_child" >&2

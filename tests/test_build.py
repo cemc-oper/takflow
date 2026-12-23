@@ -129,7 +129,7 @@ def test_unused_kill_command_does_not_add_runtime_files(tmp_path, resources):
     "other_include", "commented_head", "no_header", "no_call",
     "trimmed_tail", "spaced", "unused_header", "modified_header", "literal",
 ])
-def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
+def test_managed_job_requires_public_orvix_lifecycle(tmp_path, resources, kind):
     output = tmp_path / "workflow"
     workload = {"workload_type": "slurm", "project": "test"}
     if kind == "donau":
@@ -173,8 +173,9 @@ def test_managed_job_requires_public_slurm_lifecycle(tmp_path, resources, kind):
         record = manifest["job_lifecycles"]["jobs/on/task.ecf"]
         assert run_stage(ctx, "job").job_lifecycles == manifest["job_lifecycles"]
     text = (output / "jobs/on/task.ecf").read_text()
-    enabled = kind in ("serial", "parallel", "trimmed_tail", "spaced", "modified_header", "literal")
+    enabled = kind in ("serial", "parallel", "local", "donau", "trimmed_tail", "spaced", "modified_header", "literal")
     assert "\0" not in text
+    assert "%include <takflow/end-" not in text
     assert record["condition"] == ("ORVIX_SCHEDULER=slurm" if enabled else None)
     assert (record["reason"] is None) == enabled
     assert record["calls"] == (0 if kind == "no_call" else 2)

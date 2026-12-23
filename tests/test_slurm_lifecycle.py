@@ -14,7 +14,7 @@ def run_job(tmp_path, *, body=":", **settings):
 
     def include(name):
         return root.joinpath("common", name + ".h").read_text().replace(
-            "%include <takflow/attempt.h>", root.joinpath("takflow/attempt.h").read_text())
+            "%ORVIX_SCHEDULER:slurm%", "slurm")
 
     job = tmp_path / "test.job1"
     text = "\n".join(["set -a", include("head"), body, include("tail")])

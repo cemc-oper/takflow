@@ -332,13 +332,13 @@ esac
     with application(source, use_public_resources=True).prepare(raw) as context:
         build(context)
     template = (output / "jobs/on/task.ecf").read_text()
-    template = template[template.index("%include <common/head.h>"):].replace("%ORVIX_SCHEDULER:slurm%", "slurm")
+    template = template[template.index("%include <common/head.h>"):]
 
     def expand(match):
         content = (output / "ecflow/include" / match[1]).read_text()
         return re.sub(r"^%include <([^>]+)>$", expand, content, flags=re.M)
 
-    script = re.sub(r"^%include <([^>]+)>$", expand, template, flags=re.M)
+    script = re.sub(r"^%include <([^>]+)>$", expand, template, flags=re.M).replace("%ORVIX_SCHEDULER:slurm%", "slurm")
     job = tmp_path / "job"
     job.write_text("\n".join(line for line in script.splitlines() if line not in ("%nopp", "%end")))
     client = tmp_path / "ecflow_client"

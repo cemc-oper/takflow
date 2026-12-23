@@ -39,6 +39,26 @@ def _check_script_reference(
     )
 
 
+def _ecflow_invocation(command: str) -> str:
+    """Keep a single synchronous business call and let the parent handle signals during wait."""
+    # Only Slurm needs a separate business group. Local and Donau cancel the
+    # original group. Explicit stdin avoids Bash's background /dev/null default.
+    # Put the OR list on wait, never on the subshell (it would disable errexit).
+    return f"""ecf_monitor=$-
+if [[ $ecf_backend == slurm ]]; then ecf_prepare_group; else set +m; fi
+(
+:
+set +m
+trap - INT QUIT
+{command}
+) <&0 &
+ecf_child=$!
+if [[ $ecf_monitor == *m* ]]; then set -m; else set +m; fi
+if [[ $ecf_backend == slurm ]]; then ecf_register_group; fi
+wait "$ecf_child" || exit "$?"
+if [[ $ecf_backend == slurm ]]; then ecf_release_group; fi"""
+
+
 def _script_template_helpers(
     config: BaseWorkflowConfig,
     output_repo_base: str,
@@ -86,8 +106,8 @@ def _script_template_helpers(
         Callbacks belong to the parent job. Keep exits, shell options,
         variables and directory changes inside the business invocation. Do not
         put this command in an if/AND/OR list: that can disable errexit inside.
-        Configuration fragments should use include_raw instead. Managed Slurm
-        invocations use interruptible waiting and bounded shutdown by default.
+        Configuration fragments should use include_raw instead. Public ecFlow
+        jobs on Orvix use interruptible waiting with Slurm cleanup when selected.
         """
         arguments = " ".join(shlex.quote(arg) for arg in args)
         workflow = config.workflow_mode
