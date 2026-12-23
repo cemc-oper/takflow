@@ -152,6 +152,7 @@ def test_toyflow_shell_mode_remains_unsupported(toyflow):
 
 @pytest.mark.parametrize("invoke_mode", ["external", "inline"])
 def test_toyflow_optional_definition_manifest(toyflow, invoke_mode, tmp_path):
+    from takflow.build_info import build_info_scope, get_build_info, get_build_info_lines
     from takflow.config import ObservabilityConfig
     from takflow.jobs.render import render_jobs_from_directory
     from takflow.observability import ObservabilityConfigError
@@ -161,8 +162,11 @@ def test_toyflow_optional_definition_manifest(toyflow, invoke_mode, tmp_path):
     config, output_repo_base = toyflow
     config.script_invoke_mode = invoke_mode
     resources = get_resources_path()
+    # Compare job bytes with the same build timestamp even across a second boundary.
+    headers = get_build_info_lines(get_build_info("test"), "toyflow")
     copy_resources(config, output_repo_base, resources)
-    render_jobs_from_directory(config, str(resources), str(output_repo_base))
+    with build_info_scope(headers):
+        render_jobs_from_directory(config, str(resources), str(output_repo_base))
     baseline = generate_workflow(config).read_bytes()
     generated = {
         str(path.relative_to(output_repo_base)): path.read_bytes()
@@ -185,7 +189,8 @@ def test_toyflow_optional_definition_manifest(toyflow, invoke_mode, tmp_path):
 
     config.observability.spec_dir = spec_dir
     copy_resources(config, output_repo_base, resources)
-    render_jobs_from_directory(config, str(resources), str(output_repo_base))
+    with build_info_scope(headers):
+        render_jobs_from_directory(config, str(resources), str(output_repo_base))
     assert generate_workflow(config).read_bytes() == baseline
     assert {str(path.relative_to(output_repo_base)): path.read_bytes()
             for directory in ("jobs", "scripts", "ecflow")
