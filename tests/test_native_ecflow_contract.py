@@ -919,7 +919,7 @@ def test_native_shared_orvix_job(tmp_path, mode, kind, scheduler):
         assert "#ORVIX requeue=false" in lines
         assert lines.count('wait "$ecf_child" || exit "$?"') == 2
         kill = task.find_parent_variable_sub_value("ECF_KILL_CMD")
-        if selected == "slurm":
+        if selected in ("slurm", "donau"):
             assert "orvix_ecflow_kill.sh" in kill
         else:
             assert_command_argv(kill, "orvix", "kill", str(job) + ".info.yaml")
@@ -945,9 +945,10 @@ def test_native_local_default_can_switch_to_either_queue(tmp_path):
         assert "#ORVIX requeue=false" in job.read_text().splitlines()
         assert script.read_bytes() == original
         kill = task.find_parent_variable_sub_value("ECF_KILL_CMD")
-        if selected == "slurm":
+        if selected in ("slurm", "donau"):
             subprocess.run(["/bin/sh", "-ec", kill], env={"PATH": "/bin", "RECORD": str(record)}, check=True)
             assert record.read_text().startswith(f"--info {job}.info.yaml --host ")
+            assert record.read_text().strip().endswith(f"--scheduler {selected}")
         else:
             assert_command_argv(kill, "orvix", "kill", str(job) + ".info.yaml")
     task.add_variable("ORVIX_SCHEDULER", "unknown")

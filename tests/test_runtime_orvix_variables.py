@@ -176,9 +176,10 @@ def test_reconciled_kill_is_a_scoped_ecflow_orvix_override(backend, scheduler, c
         return
     assert list(edits) == ["ECF_KILL_CMD"]
     command = edits["ECF_KILL_CMD"]
-    assert command.startswith('case "%ORVIX_SCHEDULER%" in slurm) ')
+    assert command.startswith('case "%ORVIX_SCHEDULER%" in slurm|donau) ')
     assert 'bash %OUTPUT_REPO_BASE%/utils/orvix_ecflow_kill.sh --info "%ECF_JOB%.info.yaml"' in command
-    assert '>> "%ECF_JOB%.kill" 2>&1 ;; local|donau) orvix kill "%ECF_JOB%.info.yaml"' in command
+    assert '>> "%ECF_JOB%.kill" 2>&1 ;; local) orvix kill "%ECF_JOB%.info.yaml"' in command
+    assert '--scheduler "%ORVIX_SCHEDULER%"' in command
     assert all(item not in command for item in ("ECF_PASS", "ECF_RID", "--force", "python"))
     for field in ("NAME", "TRYNO", "HOST", "PORT"):
         assert f'"%ECF_{field}%"' in command

@@ -11,11 +11,11 @@ if TYPE_CHECKING:
 # OUTPUT_REPO_BASE is already a shell literal in the generated definition.
 _DIRECT_KILL = 'orvix kill "%ECF_JOB%.info.yaml"'
 RECONCILED_KILL_CMD = (
-    'case "%ORVIX_SCHEDULER%" in slurm) '
+    'case "%ORVIX_SCHEDULER%" in slurm|donau) '
     'bash %OUTPUT_REPO_BASE%/utils/orvix_ecflow_kill.sh --info "%ECF_JOB%.info.yaml" '
     '--host "%ECF_HOST%" --port "%ECF_PORT%" --task "%ECF_NAME%" '
-    '--try-no "%ECF_TRYNO%" >> "%ECF_JOB%.kill" 2>&1 ;; '
-    f'local|donau) {_DIRECT_KILL} ;; *) exit 2 ;; esac'
+    '--try-no "%ECF_TRYNO%" --scheduler "%ORVIX_SCHEDULER%" >> "%ECF_JOB%.kill" 2>&1 ;; '
+    f'local) {_DIRECT_KILL} ;; *) exit 2 ;; esac'
 )
 # A standalone WorkflowEngine saves a definition without installing any runtime files.
 _build_kill_script = ContextVar("takflow_build_kill_script", default=False)

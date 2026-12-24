@@ -1,28 +1,32 @@
 #!/usr/bin/env bash
-# ecFlow invokes this script on the server. Only a never-started Slurm
-# cancellation needs a forced state change. Running jobs own their callbacks.
+# ecFlow invokes this script on the server. Force only jobs cancelled
+# before they ran. Running jobs own their callbacks.
 set -uo pipefail
 
 usage() {
-    echo 'Usage: orvix_ecflow_kill.sh --info FILE --host HOST --port PORT --task /suite/task --try-no N'
+    echo 'Usage: orvix_ecflow_kill.sh --info FILE --host HOST --port PORT --task /suite/task --try-no N [--scheduler slurm|donau]'
     exit "$1"
 }
 
+# Definitions built before Donau support used this helper only for Slurm.
+expected_scheduler=slurm
 info='' host='' port='' task='' try_no='' job_id=''
 while (( $# )); do
     [[ $1 == --help ]] && usage 0
     [[ $# -ge 2 && -n $2 ]] || usage 2 >&2
     case "$1" in
-        --info)   info=$2 ;;
-        --host)   host=$2 ;;
-        --port)   port=$2 ;;
-        --task)   task=$2 ;;
-        --try-no) try_no=$2 ;;
+        --scheduler) expected_scheduler=$2 ;;
+        --info)      info=$2 ;;
+        --host)      host=$2 ;;
+        --port)      port=$2 ;;
+        --task)      task=$2 ;;
+        --try-no)    try_no=$2 ;;
         *) usage 2 >&2 ;;
     esac
     shift 2
 done
-[[ $task =~ ^(/[a-zA-Z0-9_.-]+)+$ && $try_no =~ ^[1-9][0-9]*$ &&
+[[ $expected_scheduler =~ ^(slurm|donau)$ &&
+   $task =~ ^(/[a-zA-Z0-9_.-]+)+$ && $try_no =~ ^[1-9][0-9]*$ &&
    $host =~ ^[a-zA-Z0-9_.-]+$ && $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 &&
    $info == /*"$task.job$try_no.info.yaml" ]] || usage 2 >&2
 
@@ -60,7 +64,7 @@ while (( SECONDS < deadline )); do
         # read collapses empty tab-separated fields, including leading and trailing ones.
         printf -v parsed '%s\t%s\t%s\t%s\t%s' "$current" "$scheduler" "$state" "$terminal" "$started"
         [[ $row == "$parsed" && $current =~ ^[0-9]+$ &&
-           $scheduler == slurm && $state =~ ^[A-Z]+$ && $terminal =~ ^(true|false)$ &&
+           $scheduler == "$expected_scheduler" && $state =~ ^[A-Z]+$ && $terminal =~ ^(true|false)$ &&
            $started =~ ^(true|false|null)$ ]] || finish 3 review invalid-status
         [[ -z $job_id || $job_id == "$current" ]] || finish 3 review job-changed
         job_id=$current
