@@ -66,6 +66,8 @@ flush + fsync 后用 `os.replace` 原子替换。分步生成、失败构建都�
 2. **检查重试设置。** 对 ecFlow 的 Slurm 作业移除请求自动重排的配置，核对任务继承的
    `ECF_TRIES`。确认提交脚本只有一条 `#SBATCH --no-requeue`。运行中的业务由作业回调。
    在 ecFlow 服务用户环境检查[排队取消所需的 Orvix 与 Bash](reconcile.md)。
+   先在目标架构安装具备对应调度器启动历史查询能力的 Orvix。用同一版本的 `submit` 和 `status`
+   检查一次新的测试提交。只看到五列 TSV 无法证明旧版支持判断 Donau 排队取消。
 3. **重新构建。** 用干净源码打包框架和应用，避免旧 `build/lib` 把已删除的文件带入 wheel。
    在空目录完整构建。按目录发布 `ecflow/include`，保留公共 `common/head.h`、`common/tail.h`
    和私有 `takflow/group.h`、`takflow/mpi.h`。新版已移除 `attempt.h` 和三个 `end-*.h`。
@@ -83,11 +85,18 @@ takflow check --manifest "$OUTPUT_REPO_BASE/generation_manifest.json" \
 ```
 
 对照[调度器选择](carriers.md)，检查展开的资源头、提交和取消命令。使用默认取消命令时
-确认 `utils/orvix_ecflow_kill.sh` 与定义配套，即使默认调度器为 Local 或 Donau。
+确认 `utils/orvix_ecflow_kill.sh` 与定义配套。标准定义对 `slurm` 和 `donau` 都传入
+`--scheduler "%ORVIX_SCHEDULER%"`，Local 直接取消。即使默认选 Local，也要保留工具。
 应用还需验证本机和计算节点上的 Bash、Linux procfs、GNU timeout 及支持小数秒的 sleep。
 
 切换时让已有尝试继续使用原目录和原调度器，保留原始 job、提交记录和日志。将定义、配置、作业、
 完整 include、业务脚本和 `utils/` 作为一套交付，核对定义中的实际路径后再加载。
+**兼容已有定义。** 新脚本对未传 `--scheduler` 的旧调用按 Slurm 处理。
+旧定义中直接调用 `orvix kill` 的 Donau 任务仍需人工处理排队残留。新定义配旧脚本会因
+不识别参数而取消失败。旧 Orvix 对 Donau 可能返回 `started=null`，超时仍可能显示 FAILED。
+验证升级时，用可控的排队作业确认一次 Kill 后出现 `decision=applied`，再检查一次运行中
+Kill 仅由作业回调。测试期间保持该任务的尝试序号和调度器不变。
+
 需要回退时恢复上一套完整目录、对应定义和匹配的运行工具。单独替换头尾可能使旧作业引用
 已移除的片段。核验尚未结束的尝试时，使用[该次提交的原始记录](reconcile.md)。
 

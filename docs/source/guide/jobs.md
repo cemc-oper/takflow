@@ -130,7 +130,9 @@ Slurm 分配内的 `ECF_RID` 使用作业号。Local 和 Donau 使用包装脚�
 忽略环境中遗留的 Slurm 作业号和重启计数。Donau 作业号查本次提交的 `.info.yaml`。
 
 异常退出时先确认上一次业务已停止，再上报 abort。还有重试次数时，ecFlow 提交一个新 Job ID。
-UI Kill 确认取消并成功上报后停在 aborted。若回调丢失，请使用[终态核验入口](reconcile.md)。
+运行中的 UI Kill 由作业脚本处理，确认业务停止并成功上报后停在 aborted。
+Slurm 和 Donau 还有一种情况，排队取消时作业脚本从未启动。此时由 ecFlow 服务端
+[核对取消与启动记录](reconcile.md)。已经启动过的作业若丢失回调，需另行核验。
 
 ### takler 与 Shell 的调用
 

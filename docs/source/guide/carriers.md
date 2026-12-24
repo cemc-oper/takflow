@@ -30,8 +30,8 @@ ecFlow 的两种载体使用相同的 `TaskResource` 输入。takler 的调度�
 ## 提交与取消命令
 
 - **ORVIX** 从节点继承 `ORVIX_SCHEDULER`。ecFlow 提交命令为
-  `orvix submit --scheduler "%ORVIX_SCHEDULER%" "%ECF_JOB%"`。Slurm 使用下述排队取消脚本。
-  Local 和 Donau 直接使用 `orvix kill "%ECF_JOB%.info.yaml"`。takler 在每次 attempt 展开 `TAKLER_JOB`、
+  `orvix submit --scheduler "%ORVIX_SCHEDULER%" "%ECF_JOB%"`。Slurm 和 Donau 共用排队取消脚本。
+  Local 直接使用 `orvix kill "%ECF_JOB%.info.yaml"`。takler 在每次 attempt 展开 `TAKLER_JOB`、
   继承的 scheduler 和该 job 对应的 `.info.yaml`。当前 takler 提供取消命令变量，
   引擎发起作业取消仍待上游入口。
 - **ecFlow 历史 Slurm 载体**通过 `slsubmit6` 提交，使用 `slcancel4` 和本次作业的 `ECF_RID` 取消。
@@ -60,7 +60,7 @@ ecFlow 创建 job 时展开当前继承值。以 Slurm 为模板默认值的 `.e
 | 当前任务的值 | 提交结果 | 标准构建的 UI Kill 路径 |
 | --- | --- | --- |
 | `slurm` | Orvix 生成 `#SBATCH` 指令，关闭自动重排 | Bash 脚本核验排队取消 |
-| `donau` | Orvix 生成 `#DSUB` 指令 | 直接执行 `orvix kill` |
+| `donau` | Orvix 生成 `#DSUB` 指令 | Bash 脚本核验排队取消 |
 | `local` | Orvix 在本机运行 | 直接执行 `orvix kill` |
 
 `QUEUE` 只选队列。项目、账户、应用名、资源布局和业务启动命令仍需适配站点。
@@ -73,8 +73,10 @@ ecFlow 创建 job 时展开当前继承值。以 Slurm 为模板默认值的 `.e
 
 标准构建的 `ECF_KILL_CMD` 用一条 Shell `case` 按上表分流。遇到未知值返回 2。
 只要有任务继承这条命令，就会发布 `utils/orvix_ecflow_kill.sh`，即使当前默认选 Local 或 Donau。
-Slurm 分支仅在确认原提交从未启动、排队取消生效且仍为同一次 submitted 时才强制设为 aborted。
-服务用户环境和其他后端的人工检查见[残留任务核验](reconcile.md)。
+Slurm 和 Donau 都通过 `--scheduler` 传入当前任务的调度器。脚本调用一次 `orvix kill`，
+核对返回的作业状态和调度器。只有能证明原作业已取消、从未启动，且 ecFlow 仍为原尝试的
+`submitted` 时才设为 `aborted`。Donau 的未启动证明目前限于有完整记录的单任务作业。
+[排队取消与残留核验](reconcile.md)说明服务端环境要求、判断依据和需要人工处理的情况。
 
 自定义 `ECF_KILL_CMD` 仍可覆盖继承值。
 仅通过底层 `WorkflowEngine` 保存定义时，TakFlow 不发布运行文件，默认沿用直接取消命令。

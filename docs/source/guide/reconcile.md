@@ -5,15 +5,16 @@
 标准 ecFlow + Orvix 定义按[当前任务的调度器](carriers.md)选择取消命令。
 先从本次 `.info.yaml` 确认调度器和实际作业号。请求受理时作业可能仍在清理，连续点击不能补发丢失的回调。
 
-### Slurm
+### Slurm 和 Donau
 
-对[通过 Orvix 提交到 Slurm 的串行与并行作业](carriers.md)，ecFlow 服务进程默认从生成目录运行
+对[通过 Orvix 提交到队列的串行与并行作业](carriers.md)，ecFlow 服务进程默认从生成目录运行
 `utils/orvix_ecflow_kill.sh`，提交仍使用原有的 `orvix submit`。
 更新后请重新构建并加载定义。保留原提交用户的私有运行目录和对应的
 `%ECF_JOB%.info.yaml`，使用标准的 `/suite/.../task.jobN.info.yaml` 路径。
 
 服务端需要 Linux、Bash、flock、stat、timeout、sleep、ecflow_client 和支持
-`orvix status --format tsv` 的 Orvix。服务用户需有权在对应任务上执行 force。
+`orvix status --format tsv` 的 Orvix。Orvix 需能使用目标调度器客户端并读取原作业历史。
+服务用户需有权在对应任务上执行 force。
 取消脚本无需安装 TakFlow、Python 或 jq，无需打开 job 文件，也不读取回调密码。
 发布前可在服务用户环境中核对脚本参数并检查一个已知作业的状态。
 
@@ -22,41 +23,54 @@ bash "$OUTPUT_REPO_BASE/utils/orvix_ecflow_kill.sh" --help
 orvix status --format tsv "$INFO"
 ```
 
-TSV 依次为作业号、调度器、状态、是否终止、是否启动过。每次请求先在提交记录上取非阻塞锁，
-再调用一次 `orvix kill`。取消失败立即退出。成功后在 12 秒内复查状态，已启动的作业由 trap
-处理。只有 `slurm`、`CANCELLED`、`true`、`false` 才允许继续。重排后再次等待的作业可能已运行过。
-若 `started` 为 `null`、命令版本不兼容或提交记录发生改变，保留现场复核。
+TSV 依次为作业号、调度器、状态、是否终止、是否启动过。脚本在提交记录上取非阻塞锁，
+持锁后调用一次 `orvix kill`。取消失败立即退出。成功后最多用约 12 秒重查状态，不会再次取消。
+返回的调度器必须与定义传入的值一致，作业号和提交记录不得在查询中改变。
+
+| 状态证据 | 对 ecFlow 的操作 |
+| --- | --- |
+| `CANCELLED / true / false` | 继续核对同一次提交 |
+| `started=true`，或已完成、失败、超时 | 由作业脚本负责回调，Kill 不改状态 |
+| 取消后启动记录仍为 `null`、信息不一致或查询失败 | 保留原状态并核查 Kill 输出 |
+
+Donau 只有在提交身份一致、作业从初始等待直接转为用户取消、未执行且仅有一个失败任务时，
+才能确认作业从未启动。
+若 SC5 在取消后短暂显示节点计数为 1、执行节点列表为空，Orvix 会额外核对该任务的历史。
+仅有任务零的记录、发生过调度下发或重试、存在多笔失败任务时，无法证明从未启动。
+Slurm 对重排后再次等待的历史作业也要核对是否曾运行过。`started=false` 与
+`PENDING` 同时出现只说明查询当时尚未启动，不能据此补报。
 
 脚本用一次 `--query trigger` 共同核对尝试序号和 `submitted` 状态。命中时只对该任务调用一次
 `--force=aborted`。两次请求之间仍可能发生人为重排，处理期间不要手动重置或替换同一路径的任务。
 UI 请求返回只表示服务器已接收请求。可以在 UI 读取 Kill 输出，或在对应服务器上执行
 `ecflow_client --file=/suite/family/task kill`。记录中的 `phase=cancelling` 表示正在取消，
 `phase=waiting` 表示等待记账。`decision=applied` 表示 force 命令成功，`skip` 表示无需改状态或另一个请求正在处理。
-`review` 或 `failed` 时检查服务日志、调度记录和最新任务状态。若作业启动后丢失回调，可使用下方的独立工具。
+`review` 或 `failed` 时检查服务日志、调度记录和最新任务状态。Slurm 作业丢失回调时可用下方的独立工具。
 
 **排队取消后的 user 记录**　ecFlow 5.10 和 5.12 在对 submitted 任务执行 force 时会登记一条
 [用户操作产生的 zombie](https://ecflow.readthedocs.io/en/latest/tutorial/advanced_topics/introducing-zombies.html)。
-若来源为 `action(force)`、没有 PID、调用数为 0，并且 Slurm 确认作业未启动，
+若来源为 `action(force)`、没有 PID、调用数为 0，并且调度记录确认作业未启动，
 这条记录只说明发生了强制状态变更。Kill 脚本不会按任务路径删除记录，以免误删其他尝试的证据。
 若出现子命令调用或发现已分配节点，请重新核对作业号、尝试序号和调度记录。
 
-### Local 和 Donau
+### 运行中终止和残留状态
 
-两条路径都直接调用 `orvix kill "%ECF_JOB%.info.yaml"`。运行中由公共 Bash 脚本
-先清理本机业务组再回调。SC5 的 Donau 取消和墙钟超时实测收到 INT，Local 取消收到 TERM。
-其他站点能否回调取决于包装脚本收到的信号和清理时间。
+Local 直接调用 `orvix kill "%ECF_JOB%.info.yaml"`，不会自动 force。公共 Bash 包装捕获信号后，
+先清理本机业务组再回调。SC5 的 Donau 在取消和墙钟超时时可收到 INT，个别超时还会收到 TERM。
+Local 取消时收到 TERM。其他站点能否回调取决于实际收到的信号和可用的清理时间。
 
 | 现象 | 核查办法 |
 | --- | --- |
-| Local 进程结束后 Orvix 显示 COMPLETED | 查提交主机、原 PID、业务退出码和 ecFlow 服务端事件。报错和取消也可能显示 COMPLETED。 |
-| Donau 已取消，ecFlow 仍为 submitted | 按原作业号核对用户、提交时间、调度历史和分配记录。SC5 排队取消时 Orvix 返回 CANCELLED 和 `started=null`，未收到 init，保留 submitted。 |
+| Donau 原始状态为 FAILED | 用 `orvix status --format json "$INFO"` 对照 `raw_state` 与 `state`。明确的用户取消为 CANCELLED，墙钟超时为 TIMEOUT，普通失败仍为 FAILED。 |
+| Donau 排队取消后仍为 submitted | 查看 Kill 记录，核对 Orvix 版本、原作业号、用户、提交时间和调度历史。旧提交缺少身份字段或历史不完整时，脚本不能确认从未启动。 |
 | 作业离队，ecFlow 仍为 active | 查原始日志、回调记录、各节点的进程及文件占用。Donau 的 `ECF_RID` 是包装脚本 PID，查询调度器请用 `.info.yaml` 中的作业号。 |
+| Local 进程结束后 Orvix 显示 COMPLETED | 查提交主机、原 PID、业务退出码和 ecFlow 服务端事件。报错和取消也可能显示 COMPLETED。 |
 
 **需要人工处理时**，先阻止同一路径并发重置或再次提交。确认当前任务路径和 `ECF_TRYNO`
 仍对应原作业，核对是否收到过 init、abort 或 complete。排队作业还要有从未启动的独立证据。
 确认已取消或异常结束、原业务全部停止且仍须修正状态后，由值班人员按站点流程将该次任务设为 aborted，
 随后检查是否有重试。尝试已变化、已到终态或证据不足时保留现状。
-这两个后端都不自动 force，也不适用下面的 Slurm 核验工具。
+下方独立核验工具仅适用于 Slurm，不能用于 Donau 或 Local。
 
 ## Slurm 作业已离队，任务仍为 active 或 submitted
 
