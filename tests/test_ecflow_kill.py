@@ -1,4 +1,4 @@
-"""Exercise the packaged Kill script without Python, jq, Slurm clients or a job file."""
+"""Exercise the packaged Kill script without Python, jq, scheduler clients or a job file."""
 
 from importlib.resources import files
 import os
@@ -97,8 +97,24 @@ esac
     return run
 
 
-def test_held_cancel_retries_only_status_then_queries_once(invoke):
-    result, calls = invoke(first=dict(CANCELLED, terminal=False, state="UNKNOWN", started=None))
+@pytest.fixture(params=["slurm", "donau"])
+def queued(invoke, request):
+    scheduler = request.param
+
+    def run(*, first=None, status=None, **options):
+        record = dict(CANCELLED, scheduler=scheduler)
+        return invoke(
+            {**record, **(status or {})},
+            first={**record, **first} if first is not None else None,
+            extra=("--scheduler", scheduler),
+            **options,
+        )
+
+    return run
+
+
+def test_held_cancel_retries_only_status_then_queries_once(queued):
+    result, calls = queued(first=dict(terminal=False, state="UNKNOWN", started=None))
     assert result.returncode == 0
     assert "phase=waiting" in result.stdout and "decision=applied" in result.stdout
     assert calls == ["kill", "status", "status", QUERY, f"--force=aborted {TASK}"]
@@ -108,8 +124,8 @@ def test_held_cancel_retries_only_status_then_queries_once(invoke):
     ("RUNNING", False), ("PENDING", False), ("CANCELLED", True), ("TIMEOUT", True),
     ("FAILED", True), ("COMPLETED", True),
 ])
-def test_already_started_never_queries_ecflow(invoke, state, terminal):
-    result, calls = invoke(dict(CANCELLED, state=state, terminal=terminal, started=True))
+def test_already_started_never_queries_ecflow(queued, state, terminal):
+    result, calls = queued(status=dict(state=state, terminal=terminal, started=True))
     assert result.returncode == 0 and "reason=started" in result.stdout
     assert calls == ["kill", "status"]
 
@@ -129,8 +145,8 @@ def test_no_ecflow_on_untrusted_or_unrelated_result(invoke, result):
     assert "decision=applied" not in actual.stdout
 
 
-def test_never_treat_null_as_false(invoke):
-    result, calls = invoke(dict(CANCELLED, started=None))
+def test_never_treat_null_as_false(queued):
+    result, calls = queued(status=dict(started=None))
     assert result.returncode == 3 and "decision=review" in result.stdout
     assert calls[0] == "kill" and set(calls[1:]) == {"status"}
 
@@ -145,8 +161,8 @@ def test_uncertain_status_can_resolve_as_started(invoke, first):
     assert calls == ["kill", "status", "status"]
 
 
-def test_job_id_changed_between_polls(invoke):
-    result, calls = invoke(first=dict(CANCELLED, job_id="41", started=None))
+def test_job_id_changed_between_polls(queued):
+    result, calls = queued(first=dict(job_id="41", started=None))
     assert result.returncode == 3 and "job-changed" in result.stdout
     assert calls == ["kill", "status", "status"]
 
@@ -161,16 +177,41 @@ def test_job_id_changed_between_polls(invoke):
     ({"REPLACE": "query"}, 3, "info-changed", ["kill", "status", QUERY]),
     ({"locked": True}, 0, "attempt-locked", []),
 ])
-def test_stop_conditions(invoke, options, rc, reason, commands):
-    result, calls = invoke(**options)
+def test_stop_conditions(queued, options, rc, reason, commands):
+    result, calls = queued(**options)
     assert result.returncode == rc and f"reason={reason}" in result.stdout
     assert calls == commands
 
 
 @pytest.mark.parametrize("extra", [
     ("--task", "/mcv/other"), ("--try-no", "2"), ("--try-no", "1 or 1"),
+    ("--scheduler", "local"), ("--scheduler", "unknown"),
     ("--port", "70000"), ("--host",), ("--host", ""), ("--rid", "42"), ("arg",),
 ])
 def test_invalid_request_cannot_cancel(invoke, extra):
     result, calls = invoke(extra=extra)
     assert result.returncode == 2 and not calls
+
+
+def test_donau_rejects_wrong_scheduler_after_pending(invoke):
+    result, calls = invoke(
+        first=dict(CANCELLED, scheduler="donau", state="PENDING", terminal=False),
+        extra=("--scheduler", "donau"),
+    )
+    assert result.returncode == 3 and "reason=invalid-status" in result.stdout
+    assert calls == ["kill", "status", "status"]
+
+
+def test_donau_without_started_cannot_force(invoke):
+    old = dict(CANCELLED, scheduler="donau")
+    del old["started"]
+    result, calls = invoke(old, extra=("--scheduler", "donau"))
+    assert result.returncode == 3 and "reason=invalid-status" in result.stdout
+    assert calls == ["kill", "status"]
+
+
+@pytest.mark.parametrize("state", ["COMPLETED", "FAILED", "TIMEOUT"])
+def test_other_terminal_state_does_not_authorize_force(queued, state):
+    result, calls = queued(status=dict(state=state))
+    assert result.returncode == 0 and "reason=other-terminal" in result.stdout
+    assert calls == ["kill", "status"]
